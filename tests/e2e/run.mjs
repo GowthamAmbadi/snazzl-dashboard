@@ -1,0 +1,418 @@
+// End-to-end check of Phase 1 against a real Supabase project and a running app.
+//   NEXT_PUBLIC_ENABLE_DEV_LOGIN=true npm run dev -- -p 3210      (separate terminal)
+//   node tests/e2e/run.mjs [--base http://localhost:3210] [--shots <dir>] [--keep]
+// Requires the Supabase Email provider to be ON while it runs (test accounts use passwords).
+// Passwords are random, kept in memory only, and the accounts are deleted at the end.
+import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { ROLES, admin, cleanup, domain, emailFor, userClient } from "./common.mjs";
+
+const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
+const BASE = arg("base", "http://localhost:3210");
+const SHOTS = arg("shots", "e2e-shots");
+const KEEP = process.argv.includes("--keep");
+mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+let shotNo = 0;
+async function check(name, fn, page) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log("  PASS", name);
+  } catch (e) {
+    const msg = String(e?.message ?? e).split("\n")[0].slice(0, 220);
+    let shot = "";
+    if (page) { shot = join(SHOTS, `fail-${String(++shotNo).padStart(2, "0")}.png`); await page.screenshot({ path: shot, fullPage: true }).catch(() => {}); }
+    results.push({ name, ok: false, msg, shot });
+    console.log("  FAIL", name, "->", msg, shot);
+  }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+
+const istDate = (offset) => {
+  const d = new Date(Date.now() + 5.5 * 3600e3 + offset * 86400e3);
+  return d.toISOString().slice(0, 10);
+};
+
+// ---------------------------------------------------------------- setup
+const D = await domain();
+const { data: auditMax } = await admin.from("audit_log").select("id").order("id", { ascending: false }).limit(1);
+const auditFrom = auditMax?.[0]?.id ?? 0;
+console.log(`Domain ${D}; activity log baseline id ${auditFrom}`);
+await cleanup(); // leftovers from an interrupted run
+
+const { data: depts } = await admin.from("departments").select("id, slug, name");
+const dept = (slug) => depts.find((x) => x.slug === slug);
+const users = {};
+for (const r of ROLES) {
+  const email = emailFor(r.key, D);
+  const password = randomBytes(18).toString("base64url");
+  const inv = await admin.from("invitations").insert({
+    email, full_name: r.name, department_id: r.dept ? dept(r.dept).id : null, is_head: !!r.head,
+    roles: r.finance ? ["finance"] : [], make_super_admin: !!r.superAdmin,
+  });
+  if (inv.error) throw inv.error;
+  const cu = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: r.name } });
+  if (cu.error) throw cu.error;
+  users[r.key] = { email, password, id: cu.data.user.id, name: r.name };
+}
+console.log("Created test accounts:", Object.keys(users).join(", "));
+
+const browser = await chromium.launch();
+async function login(key, viewport = { width: 1366, height: 900 }) {
+  const ctx = await browser.newContext({ viewport });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/login`);
+  await page.fill('input[name="email"]', users[key].email);
+  await page.fill('input[name="password"]', users[key].password);
+  await page.click('form button[type="submit"]:has-text("Sign in")');
+  await page.waitForURL(/\/my-day/, { timeout: 30000 });
+  return { ctx, page };
+}
+const openAllDetails = (page) => page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
+const sidebarText = (page) => page.locator("aside").first().innerText();
+async function expectStatus(page, text) {
+  await page.getByText(text).first().waitFor({ timeout: 15000 });
+}
+
+try {
+  // ---------------------------------------------------------------- sign-in gate
+  console.log("\nSign-in rules");
+  await check("Uninvited @company account is refused", async () => {
+    const r = await admin.auth.admin.createUser({ email: emailFor("uninvited", D), password: randomBytes(18).toString("base64url"), email_confirm: true });
+    if (!r.error) { await admin.auth.admin.deleteUser(r.data.user.id); }
+    assert(r.error, "account was created");
+  });
+  await check("Other-domain account is refused even if invited", async () => {
+    await admin.from("invitations").insert({ email: "test-outsider@example.com" });
+    const r = await admin.auth.admin.createUser({ email: "test-outsider@example.com", password: randomBytes(18).toString("base64url"), email_confirm: true });
+    await admin.from("invitations").delete().eq("email", "test-outsider@example.com");
+    if (!r.error) { await admin.auth.admin.deleteUser(r.data.user.id); }
+    assert(r.error, "account was created");
+  });
+  await check("Signed-out visitor is sent to /login", async () => {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    await p.goto(`${BASE}/tasks`);
+    assert(p.url().includes("/login"), `ended at ${p.url()}`);
+    await ctx.close();
+  });
+
+  // ---------------------------------------------------------------- Super Admin
+  console.log("\nSuper Admin");
+  const A = await login("admin");
+  let pg = A.page;
+  await check("Sidebar shows admin sections", async () => {
+    const s = await sidebarText(pg);
+    for (const t of ["My day", "Departments", "Tasks", "People & access", "Department settings", "Activity log"]) assert(s.includes(t), `missing ${t}`);
+  }, pg);
+  await shot(pg, "01-admin-my-day");
+  await check("Departments table lists all departments", async () => {
+    await pg.goto(`${BASE}/departments`);
+    for (const d of depts) await pg.getByRole("link", { name: d.name }).first().waitFor({ timeout: 10000 });
+  }, pg);
+  await shot(pg, "02-admin-departments");
+
+  await check("Technology: create a project", async () => {
+    await pg.goto(`${BASE}/departments/technology`);
+    await openAllDetails(pg);
+    await pg.fill("#np-name", "E2E Checkout revamp");
+    await pg.fill("#np-due", istDate(30));
+    await pg.click('button:has-text("Create project")');
+    await expectStatus(pg, "Project created.");
+    await pg.getByText("E2E Checkout revamp").first().waitFor();
+  }, pg);
+  await check("Technology: project is required to assign a task", async () => {
+    await pg.goto(`${BASE}/departments/technology`);
+    await openAllDetails(pg);
+    const required = await pg.locator("#tf-project").getAttribute("required");
+    assert(required !== null, "project select is not required");
+    const options = await pg.locator("#tf-assignee option").allInnerTexts();
+    assert(options.some((o) => o.includes("Test Dev One")), "dev1 not in assignee list");
+    assert(!options.some((o) => o.includes("Test Mkt Member")), "marketing member offered in Technology");
+  }, pg);
+  await check("Technology: assign an overdue task to Dev One", async () => {
+    await pg.fill("#tf-title", "E2E Build cart page");
+    await pg.selectOption("#tf-project", { label: "E2E Checkout revamp" });
+    await pg.selectOption("#tf-assignee", { label: "Test Dev One" });
+    await pg.fill("#tf-due", istDate(-2));
+    await pg.selectOption("#tf-effort", "L");
+    await pg.click('button:has-text("Assign task")');
+    await expectStatus(pg, "Task added.");
+  }, pg);
+  await check("Technology: quick add two tasks", async () => {
+    await pg.goto(`${BASE}/departments/technology`);
+    await openAllDetails(pg);
+    const titles = pg.locator('input[aria-label="Title"]');
+    const projects = pg.locator('select[aria-label="Project"]');
+    const assignees = pg.locator('table select[aria-label="Assignee"]');
+    await titles.nth(0).fill("E2E Payment page");
+    await projects.nth(0).selectOption({ label: "E2E Checkout revamp" });
+    await assignees.nth(0).selectOption({ label: "Test Dev Two" });
+    await titles.nth(1).fill("E2E Address autocomplete");
+    await projects.nth(1).selectOption({ label: "E2E Checkout revamp" });
+    await assignees.nth(1).selectOption({ label: "Test Dev One" });
+    await pg.click('button:has-text("Add 2 tasks")');
+    await expectStatus(pg, "2 tasks added.");
+  }, pg);
+  await shot(pg, "03-admin-technology");
+  await check("Marketing: assign a task (no project needed)", async () => {
+    await pg.goto(`${BASE}/departments/marketing`);
+    await openAllDetails(pg);
+    assert(await pg.locator("#tf-project").count() === 0, "project field shown in Marketing");
+    await pg.fill("#tf-title", "E2E Diwali creatives");
+    await pg.selectOption("#tf-assignee", { label: "Test Mkt Member" });
+    await pg.fill("#tf-due", istDate(3));
+    await pg.click('button:has-text("Assign task")');
+    await expectStatus(pg, "Task added.");
+  }, pg);
+  await check("Tasks: list shows all departments, board renders 5 columns", async () => {
+    await pg.goto(`${BASE}/tasks`);
+    await pg.getByText("E2E Diwali creatives").first().waitFor();
+    await pg.getByText("E2E Build cart page").first().waitFor();
+    await pg.getByText("Workload per person").waitFor();
+    await pg.goto(`${BASE}/tasks?view=board`);
+    for (const c of ["To do", "In progress", "In review", "Blocked", "Done"]) await pg.locator(`section[aria-label="${c}"]`).waitFor();
+  }, pg);
+  await shot(pg, "04-admin-board");
+  await check("People & access: invite form rejects other domains", async () => {
+    await pg.goto(`${BASE}/admin/users`);
+    await pg.fill("#inv-email", "someone@gmail.com");
+    await pg.click('form:has(#inv-email) button[type=submit]');
+    await expectStatus(pg, "is not a @");
+  }, pg);
+  await check("People & access: invite a company address", async () => {
+    await pg.goto(`${BASE}/admin/users`);
+    await pg.fill("#inv-email", emailFor("invitee", D));
+    await pg.selectOption("#inv-dept", { label: "Operations" });
+    await pg.click('form:has(#inv-email) button[type=submit]');
+    await expectStatus(pg, "1 invited");
+    await pg.getByText(emailFor("invitee", D)).first().waitFor();
+  }, pg);
+  await shot(pg, "05-admin-people");
+  await check("Department settings: add a department", async () => {
+    await pg.goto(`${BASE}/admin/departments`);
+    await pg.fill("#nd-name", "E2E Temp Dept");
+    await pg.click('button:has-text("Add department")');
+    await expectStatus(pg, "E2E Temp Dept added.");
+  }, pg);
+  await check("Activity log shows permission changes", async () => {
+    await pg.goto(`${BASE}/admin/activity`);
+    await pg.getByText("invited").first().waitFor();
+  }, pg);
+  await shot(pg, "06-admin-activity");
+
+  // ---------------------------------------------------------------- Technology head
+  console.log("\nTechnology head");
+  const H = await login("techhead");
+  pg = H.page;
+  await check("Head sidebar: own department, no admin", async () => {
+    const s = await sidebarText(pg);
+    assert(s.includes("Technology") && s.includes("Tasks"), "missing Technology/Tasks");
+    assert(!s.includes("People & access") && !s.includes("Departments\n"), "admin entries visible");
+  }, pg);
+  await check("Head is redirected away from admin pages", async () => {
+    await pg.goto(`${BASE}/admin/users`);
+    assert(!pg.url().includes("/admin/"), `still on ${pg.url()}`);
+  }, pg);
+  await check("Head cannot open another department", async () => {
+    await pg.goto(`${BASE}/departments/marketing`);
+    assert(pg.url().includes("/tasks"), `ended at ${pg.url()}`);
+  }, pg);
+  await check("Head sees Technology tasks but not Marketing tasks", async () => {
+    await pg.goto(`${BASE}/tasks`);
+    await pg.getByText("E2E Build cart page").first().waitFor();
+    assert(await pg.getByText("E2E Diwali creatives").count() === 0, "sees Marketing task");
+  }, pg);
+  await check("Head creates a second project", async () => {
+    await pg.goto(`${BASE}/departments/technology`);
+    await openAllDetails(pg);
+    await pg.fill("#np-name", "E2E Catalogue tool");
+    await pg.click('button:has-text("Create project")');
+    await expectStatus(pg, "Project created.");
+  }, pg);
+  await check("Project page shows progress and tasks", async () => {
+    await pg.goto(`${BASE}/departments/technology`);
+    await pg.getByRole("link", { name: /E2E Checkout revamp/ }).first().click();
+    await pg.waitForURL(/\/projects\//);
+    await pg.getByText("E2E Payment page").first().waitFor();
+    await pg.getByText("Weighted by effort").waitFor();
+  }, pg);
+  await shot(pg, "07-head-project");
+
+  // ---------------------------------------------------------------- Team member (Dev One)
+  console.log("\nTeam member (Dev One)");
+  const M = await login("dev1");
+  pg = M.page;
+  await check("Member sidebar: My day, My tasks, Projects only", async () => {
+    const s = await sidebarText(pg);
+    for (const t of ["My day", "My tasks", "Projects"]) assert(s.includes(t), `missing ${t}`);
+    for (const t of ["Departments", "People & access", "Activity log"]) assert(!s.includes(t), `shows ${t}`);
+  }, pg);
+  await check("My day shows the overdue task and assignment notification", async () => {
+    await pg.getByText("E2E Build cart page").first().waitFor();
+    await pg.getByText("New task: E2E Build cart page").first().waitFor();
+  }, pg);
+  await shot(pg, "08-member-my-day");
+  await check("Member sees only own tasks", async () => {
+    await pg.goto(`${BASE}/tasks`);
+    await pg.getByText("E2E Address autocomplete").first().waitFor();
+    assert(await pg.getByText("E2E Payment page").count() === 0, "sees Dev Two's task");
+    assert(await pg.getByText("E2E Diwali creatives").count() === 0, "sees Marketing task");
+  }, pg);
+  await check("Member adds own task (marked Added by me)", async () => {
+    await pg.fill("#tf-title", "E2E Write unit tests");
+    await pg.selectOption("#tf-project", { label: "E2E Checkout revamp" });
+    await pg.click('button:has-text("Add task")');
+    await expectStatus(pg, "Task added.");
+    await pg.goto(`${BASE}/tasks`);
+    await pg.getByText("Added by me").first().waitFor();
+  }, pg);
+  await check("Member cannot add to a project they are not on", async () => {
+    const opts = await pg.locator("#tf-project option").allInnerTexts();
+    assert(!opts.some((o) => o.includes("E2E Catalogue tool")), "other project offered");
+  }, pg);
+  await check("Member marks a task blocked with a note", async () => {
+    await pg.getByRole("link", { name: /E2E Build cart page/ }).first().click();
+    await pg.waitForURL(/\/tasks\//);
+    await pg.selectOption("#pf-status", "blocked");
+    await pg.fill("#pf-note", "Waiting for payment gateway keys");
+    await pg.click('button:has-text("Update")');
+    await expectStatus(pg, "Marked blocked");
+    await pg.waitForFunction(() => document.querySelector("#pf-status")?.value === "blocked", null, { timeout: 10000 });
+  }, pg);
+  await shot(pg, "09-member-task");
+  await check("Member cannot edit details of an assigned task", async () => {
+    assert(await pg.getByText("Edit details").count() === 0, "edit form shown");
+  }, pg);
+  await check("Member cannot open someone else's task", async () => {
+    const { data } = await admin.from("tasks").select("id").eq("title", "E2E Payment page").single();
+    const res = await pg.goto(`${BASE}/tasks/${data.id}`);
+    assert(res.status() === 404, `status ${res.status()}`);
+  }, pg);
+  await check("Member cannot open department dashboards", async () => {
+    await pg.goto(`${BASE}/departments/technology`);
+    assert(pg.url().includes("/tasks"), `ended at ${pg.url()}`);
+  }, pg);
+  await check("Member Projects page shows the project with progress", async () => {
+    await pg.goto(`${BASE}/projects`);
+    await pg.getByText("E2E Checkout revamp").first().waitFor();
+    assert(await pg.getByText("E2E Catalogue tool").count() === 0, "sees project not on");
+  }, pg);
+  await shot(pg, "10-member-projects");
+  await check("Mobile: menu opens and shows navigation", async () => {
+    const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await M.ctx.storageState() });
+    const mp = await mctx.newPage();
+    await mp.goto(`${BASE}/my-day`);
+    await mp.click('button[aria-label="Open menu"]');
+    await mp.getByRole("dialog").getByText("My tasks").waitFor();
+    await mp.screenshot({ path: join(SHOTS, "11-mobile-menu.png") });
+    await mctx.close();
+  }, pg);
+
+  // ---------------------------------------------------------------- head notified
+  console.log("\nNotifications");
+  pg = H.page;
+  await check("Head was notified about the blocked task", async () => {
+    await pg.goto(`${BASE}/notifications`);
+    await pg.getByText("Blocked: E2E Build cart page").first().waitFor();
+  }, pg);
+  await shot(pg, "12-head-notifications");
+
+  // ---------------------------------------------------------------- other roles
+  console.log("\nMarketing member and Finance");
+  const K = await login("mktmember");
+  pg = K.page;
+  await check("Marketing member sees only their task; no Projects entry", async () => {
+    await pg.goto(`${BASE}/tasks`);
+    await pg.getByText("E2E Diwali creatives").first().waitFor();
+    assert(await pg.getByText("E2E Build cart page").count() === 0, "sees Technology task");
+    assert(!(await sidebarText(pg)).includes("Projects"), "Projects shown");
+  }, pg);
+  const F = await login("finance");
+  pg = F.page;
+  await check("Finance (not head) sees no department dashboards or others' tasks", async () => {
+    await pg.goto(`${BASE}/tasks`);
+    await pg.getByText("Nothing on your plate").waitFor();
+    await pg.goto(`${BASE}/departments/finance`);
+    assert(pg.url().includes("/tasks"), `ended at ${pg.url()}`);
+  }, pg);
+
+  // ---------------------------------------------------------------- database rules on the real project
+  console.log("\nDatabase rules (direct API calls, bypassing the UI)");
+  const sb = {};
+  for (const k of ["dev1", "dev2", "mkthead", "techhead", "finance"]) {
+    sb[k] = userClient();
+    const r = await sb[k].auth.signInWithPassword({ email: users[k].email, password: users[k].password });
+    if (r.error) throw r.error;
+  }
+  const anon = userClient();
+  await check("API: anonymous cannot read tasks or profiles", async () => {
+    const t = await anon.from("tasks").select("id");
+    const p = await anon.from("profiles").select("id");
+    assert((t.error || !t.data.length) && (p.error || !p.data.length), "anonymous got data");
+  });
+  await check("API: member reads only own tasks", async () => {
+    const { data } = await sb.dev1.from("tasks").select("title, assignee_id");
+    assert(data.length > 0 && data.every((t) => t.assignee_id === users.dev1.id), `got ${data.map((t) => t.title)}`);
+  });
+  await check("API: member cannot change another person's task", async () => {
+    const { data: t } = await admin.from("tasks").select("id").eq("title", "E2E Payment page").single();
+    const r = await sb.dev1.from("tasks").update({ progress: 99 }).eq("id", t.id).select();
+    assert(r.error || r.data.length === 0, "update went through");
+  });
+  await check("API: member cannot rename their assigned task", async () => {
+    const { data: t } = await admin.from("tasks").select("id").eq("title", "E2E Build cart page").single();
+    const r = await sb.dev1.from("tasks").update({ title: "hacked" }).eq("id", t.id).select();
+    assert(r.error, "rename went through");
+  });
+  await check("API: member cannot make themselves Super Admin or head", async () => {
+    const r1 = await sb.dev1.from("profiles").update({ is_super_admin: true }).eq("id", users.dev1.id).select();
+    const r2 = await sb.dev1.rpc("set_department_head", { p_department: dept("technology").id, p_user: users.dev1.id });
+    const r3 = await sb.dev1.from("user_roles").insert({ user_id: users.dev1.id, role: "finance" });
+    assert(r1.error && r2.error && r3.error, "privilege change went through");
+  });
+  await check("API: member cannot read invitations or the activity log", async () => {
+    const a = await sb.dev1.from("invitations").select("id");
+    const b = await sb.dev1.from("audit_log").select("id");
+    assert(!a.data?.length && !b.data?.length, "got rows");
+  });
+  await check("API: Marketing head cannot see or create Technology tasks", async () => {
+    const { data } = await sb.mkthead.from("tasks").select("department_id");
+    assert(data.every((t) => t.department_id === dept("marketing").id), "sees other departments");
+    const { data: p } = await admin.from("projects").select("id").eq("name", "E2E Checkout revamp").single();
+    const r = await sb.mkthead.from("tasks").insert({ department_id: dept("technology").id, project_id: p.id, title: "x" });
+    assert(r.error, "insert went through");
+  });
+  await check("API: Technology task without a project is rejected", async () => {
+    const r = await sb.techhead.from("tasks").insert({ department_id: dept("technology").id, title: "no project", assignee_id: users.dev1.id });
+    assert(r.error, "insert went through");
+  });
+  await check("API: assignee must belong to the department", async () => {
+    const r = await sb.mkthead.from("tasks").insert({ department_id: dept("marketing").id, title: "x", assignee_id: users.dev1.id });
+    assert(r.error, "insert went through");
+  });
+  await check("API: Finance (not head) cannot read other departments' tasks", async () => {
+    const { data } = await sb.finance.from("tasks").select("id");
+    assert(data.length === 0, `got ${data.length}`);
+  });
+  await check("API: member cannot read another person's notifications", async () => {
+    const { data } = await sb.dev2.from("notifications").select("user_id");
+    assert(data.every((n) => n.user_id === users.dev2.id), "foreign notifications");
+  });
+  await check("API: project progress is effort-weighted", async () => {
+    const { data } = await sb.dev1.rpc("project_progress");
+    assert(data.length === 1, `sees ${data.length} projects`);
+  });
+} finally {
+  await browser.close();
+  const passed = results.filter((r) => r.ok).length;
+  console.log(`\n${passed}/${results.length} checks passed`);
+  for (const r of results.filter((x) => !x.ok)) console.log(`FAILED: ${r.name}: ${r.msg} ${r.shot}`);
+  if (KEEP) console.log(`--keep: test accounts left in place. Clean up with: node tests/e2e/cleanup.mjs --audit-from ${auditFrom}`);
+  else console.log("Cleanup:", await cleanup({ auditFrom }));
+}

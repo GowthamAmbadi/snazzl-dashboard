@@ -1,0 +1,74 @@
+// Shared helpers for the end-to-end check against a real Supabase project.
+// Test accounts are test-<role>@<company domain>; cleanup removes everything they created.
+import { createClient } from "@supabase/supabase-js";
+import { existsSync } from "node:fs";
+
+for (const f of [".env.local", ".env"]) if (existsSync(f)) process.loadEnvFile(f);
+export const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
+export const PUB = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const SECRET = process.env.SUPABASE_SECRET_KEY;
+if (!URL_ || !PUB || !SECRET) throw new Error("Supabase env missing (.env.local)");
+
+export const admin = createClient(URL_, SECRET, { auth: { persistSession: false, autoRefreshToken: false } });
+export const userClient = () => createClient(URL_, PUB, { auth: { persistSession: false, autoRefreshToken: false } });
+
+export const ROLES = [
+  { key: "admin", name: "Test Admin", dept: null, head: false, finance: false, superAdmin: true },
+  { key: "techhead", name: "Test Tech Head", dept: "technology", head: true },
+  { key: "dev1", name: "Test Dev One", dept: "technology" },
+  { key: "dev2", name: "Test Dev Two", dept: "technology" },
+  { key: "mkthead", name: "Test Mkt Head", dept: "marketing", head: true },
+  { key: "mktmember", name: "Test Mkt Member", dept: "marketing" },
+  { key: "finance", name: "Test Finance", dept: "finance", finance: true },
+];
+
+export async function domain() {
+  const { data } = await admin.from("app_settings").select("company_domain").single();
+  return data.company_domain;
+}
+
+export const emailFor = (key, d) => `test-${key}@${d}`;
+
+/** Removes every trace of test accounts. Activity log entries after `auditFrom` are removed too. */
+export async function cleanup({ auditFrom } = {}) {
+  const d = await domain();
+  const like = `test-%@${d}`;
+  const { data: profs } = await admin.from("profiles").select("id").like("email", like);
+  const ids = (profs ?? []).map((p) => p.id);
+  const out = {};
+  if (ids.length) {
+    const inList = `(${ids.join(",")})`;
+    // Tasks and projects created by, or assigned to, test accounts.
+    const { data: tks } = await admin.from("tasks").select("id").or(`created_by.in.${inList},assignee_id.in.${inList}`);
+    const taskIds = (tks ?? []).map((t) => t.id);
+    if (taskIds.length) {
+      await must(admin.from("task_notes").delete().in("task_id", taskIds));
+      await must(admin.from("tasks").delete().in("id", taskIds));
+    }
+    await must(admin.from("task_notes").delete().in("author_id", ids));
+    const { data: prj } = await admin.from("projects").select("id").in("created_by", ids);
+    const prjIds = (prj ?? []).map((p) => p.id);
+    if (prjIds.length) {
+      await must(admin.from("tasks").delete().in("project_id", prjIds));
+      await must(admin.from("projects").delete().in("id", prjIds));
+    }
+    out.tasks = taskIds.length; out.projects = prjIds.length;
+    for (const id of ids) {
+      const r = await admin.auth.admin.deleteUser(id);
+      if (r.error) throw r.error;
+    }
+  }
+  await must(admin.from("invitations").delete().like("email", like));
+  await must(admin.from("departments").delete().like("slug", "e2e-%"));
+  out.users = ids.length;
+  if (auditFrom != null) {
+    await must(admin.from("audit_log").delete().gt("id", auditFrom));
+  }
+  return out;
+}
+
+async function must(p) {
+  const r = await p;
+  if (r.error) throw r.error;
+  return r;
+}

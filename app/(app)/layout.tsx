@@ -1,0 +1,42 @@
+import { redirect } from "next/navigation";
+import { AppShell } from "@/components/shell/sidebar";
+import { createClient } from "@/lib/supabase/server";
+import { navFor } from "@/lib/nav";
+import { displayName, getViewer, isHead } from "@/lib/viewer";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const viewer = await getViewer();
+  if (!viewer) {
+    // Signed in with Supabase but no profile: not invited (or the account was removed).
+    const supabase = await createClient();
+    const { data } = await supabase.auth.getClaims();
+    if (data?.claims?.sub) redirect("/login?error=not_invited");
+    redirect("/login");
+  }
+  if (!viewer.profile.active) redirect("/login?error=inactive");
+
+  const supabase = await createClient();
+  const { count } = await supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
+
+  const roles: string[] = [];
+  if (viewer.isSuperAdmin) roles.push("Super Admin");
+  if (isHead(viewer)) {
+    const names = viewer.departments.filter((d) => viewer.headOf.includes(d.id)).map((d) => d.name);
+    roles.push(`Head, ${names.join(", ")}`);
+  }
+  if (viewer.isFinance) roles.push("Finance");
+  if (!roles.length) {
+    const dept = viewer.departments.find((d) => viewer.memberships.some((m) => m.department_id === d.id));
+    roles.push(dept ? dept.name : "Team member");
+  }
+
+  return (
+    <AppShell
+      sections={navFor(viewer)}
+      unread={count ?? 0}
+      user={{ name: displayName(viewer.profile), email: viewer.profile.email, avatar: viewer.profile.avatar_url, roleLabel: roles.join(" · ") }}
+    >
+      {children}
+    </AppShell>
+  );
+}
