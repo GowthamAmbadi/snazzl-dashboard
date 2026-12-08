@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CalendarDays, CircleCheck, Gauge, IndianRupee, Wallet } from "lucide-react";
+import { PlannedSpentChart } from "@/components/money/charts";
+import { deptSummary, loadMonth } from "@/lib/budget-data";
+import { monthLabel, monthStart } from "@/lib/money";
+import { formatINR } from "@/lib/format";
 import { Avatar } from "@/components/ui/avatar";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -29,13 +33,21 @@ export default async function OverviewPage() {
   const scopeIds = new Set(scope.map((d) => d.id));
   const supabase = await createClient();
   const now = new Date();
-  const [kpis, tasksAll, lk, { data: meetings }] = await Promise.all([
+  const month = monthStart(todayIST());
+  const [kpis, tasksAll, lk, { data: meetings }, money, { data: waiting }] = await Promise.all([
     loadKpis(supabase),
     getTasks(supabase, { includeDone: true }),
     loadLookups(supabase, v.departments),
     supabase.from("meetings").select("id, title, starts_at, meet_link, status").eq("status", "scheduled")
       .gte("ends_at", now.toISOString()).lte("starts_at", new Date(now.getTime() + 7 * 86_400_000).toISOString()).order("starts_at").limit(6),
+    loadMonth(supabase, month),
+    supabase.from("expenses").select("status, amount, department_id").in("status", ["submitted", "approved"]),
   ]);
+  const moneyRows = scope.map((d) => ({ name: d.name, ...deptSummary(d.id, money.budgets, money.expenses) })).filter((r) => r.planned || r.spent);
+  const pend = (waiting ?? []).filter((w) => scopeIds.has(w.department_id));
+  const pendSubmitted = pend.filter((w) => w.status === "submitted");
+  const pendApproved = pend.filter((w) => w.status === "approved");
+  const sumAmt = (xs: { amount: number }[]) => xs.reduce((s, x) => s + Number(x.amount), 0);
   const tasks = tasksAll.filter((t) => scopeIds.has(t.department_id));
   const today = todayIST();
   const monday = weekStart(today);
@@ -157,12 +169,18 @@ export default async function OverviewPage() {
         </Card>
         <div className="space-y-6">
           <Card>
-            <CardHeader title="Planned vs spent" />
-            <EmptyState icon={IndianRupee} compact title="Arrives with Budget (Phase 3)" />
+            <CardHeader title="Planned vs spent" description={monthLabel(month)} action={<Link href="/budget" className="text-xs text-accent-700 hover:underline">Budget</Link>} />
+            {moneyRows.length ? <div className="px-3 pb-3"><PlannedSpentChart rows={moneyRows} /></div>
+              : <EmptyState icon={IndianRupee} compact title="No budgets or spend this month" />}
           </Card>
           <Card>
-            <CardHeader title="Pending settlements" />
-            <EmptyState icon={Wallet} compact title="Arrives with Settlements (Phase 3)" />
+            <CardHeader title="Pending settlements" action={<Link href="/settlements" className="text-xs text-accent-700 hover:underline">Settlements</Link>} />
+            {pend.length ? (
+              <ul className="divide-y divide-slate-50 text-sm">
+                <li><Link href="/settlements?status=submitted" className="flex justify-between px-5 py-2.5 hover:bg-slate-50"><span className="text-slate-700">Waiting for approval ({pendSubmitted.length})</span><span className="font-medium tabular-nums">{formatINR(sumAmt(pendSubmitted))}</span></Link></li>
+                <li><Link href="/settlements?status=approved" className="flex justify-between px-5 py-2.5 hover:bg-slate-50"><span className="text-slate-700">Approved, not paid ({pendApproved.length})</span><span className="font-medium tabular-nums">{formatINR(sumAmt(pendApproved))}</span></Link></li>
+              </ul>
+            ) : <EmptyState icon={Wallet} compact title="Nothing pending" />}
           </Card>
         </div>
       </div>

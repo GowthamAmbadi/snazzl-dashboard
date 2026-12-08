@@ -7,6 +7,9 @@ import { BulkInviteForm } from "@/components/admin/invite-forms";
 import { CompanySettingsForm, DefaultDepartmentsForm, FinishSetupButton, NewDepartmentForm } from "@/components/admin/department-forms";
 import { createClient } from "@/lib/supabase/server";
 import { requireSuperAdmin } from "@/lib/viewer";
+import { BudgetGrid } from "@/components/money/budget-grid";
+import { todayIST } from "@/lib/format";
+import { monthLabel, monthStart } from "@/lib/money";
 
 export const metadata = { title: "Setup" };
 
@@ -16,11 +19,13 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   const v = await requireSuperAdmin();
   const step = Math.min(4, Math.max(1, Number((await searchParams).step) || 1));
   const supabase = await createClient();
-  const [{ data: settings }, { count: invites }] = await Promise.all([
+  const month = monthStart(todayIST());
+  const [{ data: settings }, { count: invites }, { data: budgets }] = await Promise.all([
     supabase.from("app_settings").select("*").maybeSingle(),
     supabase.from("invitations").select("id", { count: "exact", head: true }),
+    supabase.from("budgets").select("department_id, project_id, amount").eq("month", month),
   ]);
-  const doneSteps = [Boolean(settings?.company_domain), v.departments.length > 0, (invites ?? 0) > 1, false];
+  const doneSteps = [Boolean(settings?.company_domain), v.departments.length > 0, (invites ?? 0) > 1, (budgets ?? []).length > 0];
 
   return (
     <>
@@ -69,9 +74,14 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
         )}
         {step === 4 && (
           <>
-            <CardHeader title="Opening budgets" description="Monthly budgets per department and project." />
+            <CardHeader title="Opening budgets" description={`Budgets for ${monthLabel(month)}, per department. Project budgets and later months are set on the Budget page.`} />
             <CardBody>
-              <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">Budgets arrive with the Budget module in Phase 3. You can finish setup now and add opening budgets then.</p>
+              {v.departments.length ? (
+                <BudgetGrid month={month} lines={v.departments.map((d) => ({
+                  department_id: d.id, project_id: null, label: d.name,
+                  amount: (budgets ?? []).find((b) => b.department_id === d.id && !b.project_id)?.amount ?? null,
+                }))} />
+              ) : <p className="text-sm text-slate-500">Create departments first.</p>}
             </CardBody>
           </>
         )}

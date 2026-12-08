@@ -29,8 +29,9 @@ export async function domain() {
 
 export const emailFor = (key, d) => `test-${key}@${d}`;
 
-/** Removes every trace of test accounts. Activity log entries after `auditFrom` are removed too. */
-export async function cleanup({ auditFrom } = {}) {
+/** Removes every trace of test accounts. Activity log entries after `auditFrom` are removed too,
+ *  and so are notifications the run sent to real people (e.g. "expense to approve") after `since`. */
+export async function cleanup({ auditFrom, since } = {}) {
   const d = await domain();
   const like = `test-%@${d}`;
   const { data: profs } = await admin.from("profiles").select("id").like("email", like);
@@ -53,6 +54,23 @@ export async function cleanup({ auditFrom } = {}) {
       await must(admin.from("projects").delete().in("id", prjIds));
     }
     out.tasks = taskIds.length; out.projects = prjIds.length;
+    // Phase 3: expenses (and their receipt files), budgets, reviews, closed periods, categories.
+    const { data: exps } = await admin.from("expenses").select("id, receipt_path")
+      .or(`submitted_by.in.${inList},paid_by.in.${inList},approver_id.in.${inList}`);
+    const files = (exps ?? []).map((e) => e.receipt_path).filter(Boolean);
+    if (files.length) await admin.storage.from("receipts").remove(files);
+    const { data: leftovers } = await admin.storage.from("receipts").list("", { limit: 1000 });
+    for (const folder of leftovers ?? []) {
+      if ((exps ?? []).some((e) => e.id === folder.name)) {
+        const { data: inner } = await admin.storage.from("receipts").list(folder.name);
+        if (inner?.length) await admin.storage.from("receipts").remove(inner.map((f) => `${folder.name}/${f.name}`));
+      }
+    }
+    if ((exps ?? []).length) await must(admin.from("expenses").delete().in("id", exps.map((e) => e.id)));
+    out.expenses = (exps ?? []).length;
+    await must(admin.from("budgets").delete().in("set_by", ids));
+    await must(admin.from("performance_reviews").delete().in("reviewer_id", ids));
+    await must(admin.from("settlement_periods").delete().in("closed_by", ids));
     // Phase 2 rows created by test accounts (meetings, invitees, activity cascade with the user).
     await must(admin.from("kpi_values").delete().in("recorded_by", ids));
     await must(admin.from("kpis").delete().in("created_by", ids));
@@ -65,6 +83,11 @@ export async function cleanup({ auditFrom } = {}) {
   }
   await must(admin.from("invitations").delete().like("email", like));
   await must(admin.from("departments").delete().like("slug", "e2e-%"));
+  await must(admin.from("expense_categories").delete().like("name", "E2E %"));
+  if (since) {
+    await must(admin.from("notifications").delete().gte("created_at", since)
+      .in("kind", ["expense_submitted", "budget_alert", "task_blocked", "meeting_invite", "meeting_cancelled"]));
+  }
   out.users = ids.length;
   if (auditFrom != null) {
     await must(admin.from("audit_log").delete().gt("id", auditFrom));

@@ -130,12 +130,12 @@ export default async function DepartmentPage({
           <h2 className="mr-auto text-sm font-semibold text-slate-900">Tasks</h2>
           <form className="flex flex-wrap gap-2" action={`/departments/${dept.slug}#tasks`}>
             {view === "board" && <input type="hidden" name="view" value="board" />}
-            <select name="person" defaultValue={sp.person ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Filter by person">
+            <select key={sp.person ?? "all"} name="person" defaultValue={sp.person ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Filter by person">
               <option value="">Everyone</option>
               {peopleOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             {dept.uses_projects && (
-              <select name="project" defaultValue={sp.project ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Filter by project">
+              <select key={sp.project ?? "all"} name="project" defaultValue={sp.project ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Filter by project">
                 <option value="">All projects</option>
                 {projectOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>

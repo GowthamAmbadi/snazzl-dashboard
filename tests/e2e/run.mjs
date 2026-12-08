@@ -42,6 +42,7 @@ const istDate = (offset) => {
 const D = await domain();
 const { data: auditMax } = await admin.from("audit_log").select("id").order("id", { ascending: false }).limit(1);
 const auditFrom = auditMax?.[0]?.id ?? 0;
+const since = new Date().toISOString();
 console.log(`Domain ${D}; activity log baseline id ${auditFrom}`);
 await cleanup(); // leftovers from an interrupted run
 
@@ -529,6 +530,185 @@ try {
     await pg.getByText("No upcoming meetings").waitFor();
   }, pg);
 
+  // ================================================================ PHASE 3
+  // Money tests use a month three months back, so real budgets for this month are never touched.
+  const tm = (() => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 3); return d.toISOString().slice(0, 10); })();
+  const tmDay = tm.slice(0, 8) + "15";
+  const { data: realBudgets } = await admin.from("budgets").select("id").eq("month", tm);
+  if (realBudgets?.length) throw new Error(`Month ${tm} already has real budgets; refusing to run money tests there.`);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+  console.log(`\nPhase 3: budget (Super Admin), test month ${tm}`);
+  pg = A.page;
+  await check("Super Admin sets the Marketing budget for the month", async () => {
+    await pg.goto(`${BASE}/budget?month=${tm}`);
+    await openAllDetails(pg);
+    await pg.fill('input[aria-label="Marketing budget"]', "1000");
+    await pg.click('button:has-text("Save budgets")');
+    await expectStatus(pg, "Budgets saved.");
+  }, pg);
+
+  console.log("\nPhase 3: claims");
+  pg = K.page; // Marketing member
+  await check("Member submits a claim with a receipt", async () => {
+    await pg.goto(`${BASE}/claims`);
+    await pg.fill("#cf-amount", "850");
+    await pg.fill("#cf-date", tmDay);
+    await pg.selectOption("#cf-cat", { label: "Travel" });
+    await pg.fill("#cf-payee", "E2E Cab to client");
+    await pg.setInputFiles("#cf-receipt", { name: "receipt.png", mimeType: "image/png", buffer: png });
+    await pg.click('button:has-text("Submit claim")');
+    await expectStatus(pg, "Claim submitted for approval.");
+    await pg.getByText("E2E Cab to client").first().waitFor();
+  }, pg);
+  await check("Member does not see the salary category", async () => {
+    const opts = await pg.locator("#cf-cat option").allInnerTexts();
+    assert(!opts.some((o) => /salar/i.test(o)), "salary offered");
+  }, pg);
+  let cabId;
+  await check("Receipt opens for the submitter, not for others", async () => {
+    const { data } = await admin.from("expenses").select("id, receipt_path").eq("payee", "E2E Cab to client").single();
+    cabId = data.id;
+    assert(data.receipt_path, "no receipt stored");
+    const mine = await pg.request.get(`${BASE}/api/receipts/${cabId}`, { maxRedirects: 0 });
+    assert(mine.status() === 307 || mine.status() === 302, `owner got ${mine.status()}`);
+    const other = await M.page.request.get(`${BASE}/api/receipts/${cabId}`, { maxRedirects: 0 });
+    assert(other.status() === 404, `other member got ${other.status()}`);
+  }, pg);
+  await check("Member cannot open Settlements, Budget or People", async () => {
+    await pg.goto(`${BASE}/settlements`); assert(pg.url().includes("/claims"), `settlements -> ${pg.url()}`);
+    await pg.goto(`${BASE}/budget`); assert(pg.url().includes("/my-day"), `budget -> ${pg.url()}`);
+    await pg.goto(`${BASE}/people`); assert(pg.url().includes("/my-day"), `people -> ${pg.url()}`);
+  }, pg);
+
+  console.log("\nPhase 3: approvals and alerts (Marketing head)");
+  const MH = await login("mkthead");
+  pg = MH.page;
+  await check("Head approves the claim; budget 80% alert arrives", async () => {
+    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    const row = pg.locator("tr", { hasText: "E2E Cab to client" });
+    await row.getByRole("button", { name: "Approve" }).click();
+    await row.getByText("Approved", { exact: true }).waitFor();
+    await pg.goto(`${BASE}/notifications`);
+    await pg.getByText("Marketing budget at 80%").first().waitFor();
+  }, pg);
+  await shot(pg, "30-head-settlements");
+
+  console.log("\nPhase 3: rejection, own claims (Technology)");
+  pg = M.page; // Dev One
+  await check("Dev One submits a claim", async () => {
+    await pg.goto(`${BASE}/claims`);
+    await pg.fill("#cf-amount", "1,200");
+    await pg.fill("#cf-date", tmDay);
+    await pg.selectOption("#cf-cat", { label: "Software and subscriptions" });
+    await pg.fill("#cf-payee", "E2E Figma seat");
+    await pg.click('button:has-text("Submit claim")');
+    await expectStatus(pg, "Claim submitted for approval.");
+  }, pg);
+  pg = H.page; // Tech head
+  await check("Head rejects with a reason", async () => {
+    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    const row = pg.locator("tr", { hasText: "E2E Figma seat" });
+    await row.getByRole("button", { name: "Reject" }).click();
+    await row.getByLabel("Reason for rejecting").fill("Use the team licence");
+    await row.getByRole("button", { name: "Reject" }).click();
+    await row.getByText("Use the team licence").waitFor();
+  }, pg);
+  await check("Head's own claim cannot be approved by the head", async () => {
+    await pg.goto(`${BASE}/claims`);
+    await pg.fill("#cf-amount", "300");
+    await pg.fill("#cf-date", tmDay);
+    await pg.selectOption("#cf-cat", { label: "Travel" });
+    await pg.fill("#cf-payee", "E2E Head taxi");
+    await pg.click('button:has-text("Submit claim")');
+    await expectStatus(pg, "Claim submitted for approval.");
+    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    const row = pg.locator("tr", { hasText: "E2E Head taxi" });
+    await row.getByText("another approver decides").waitFor();
+    assert(await row.getByRole("button", { name: "Approve" }).count() === 0, "approve offered on own claim");
+  }, pg);
+  pg = M.page;
+  await check("Submitter sees the reason, fixes and resubmits", async () => {
+    await pg.goto(`${BASE}/claims`);
+    await pg.getByText("Rejected: Use the team licence").waitFor();
+    await pg.getByText("Fix and resubmit").click();
+    await pg.locator("li", { hasText: "E2E Figma seat" }).locator("#cf-amount").fill("900");
+    await pg.click('button:has-text("Resubmit")');
+    await expectStatus(pg, "Claim resubmitted.");
+  }, pg);
+  await shot(pg, "31-member-claims");
+
+  console.log("\nPhase 3: Finance");
+  pg = F.page;
+  await check("Finance marks the approved claim paid", async () => {
+    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    const row = pg.locator("tr", { hasText: "E2E Cab to client" });
+    await row.getByLabel("Payment reference").fill("UTR-E2E-1");
+    await row.getByRole("button", { name: "Mark paid" }).click();
+    await row.getByText("Ref UTR-E2E-1").waitFor();
+  }, pg);
+  await check("Finance enters a past salary payment (fast entry)", async () => {
+    await openAllDetails(pg);
+    const r0 = pg.locator("table").filter({ has: pg.locator('input[aria-label="Paid to"]') }).locator("tbody tr").first();
+    await r0.locator('input[aria-label="Date"]').fill(tmDay);
+    await r0.locator('select[aria-label="Department"]').selectOption({ label: "Technology" });
+    await r0.locator('select[aria-label="Category"]').selectOption({ label: "Salaries" });
+    await r0.locator('input[aria-label="Paid to"]').fill("E2E Salary Dev One");
+    await r0.locator('input[aria-label="Amount"]').fill("60000");
+    await pg.click('button:has-text("Record 1 payment")');
+    await expectStatus(pg, "1 past payment recorded.");
+  }, pg);
+  await check("Finance exports CSV with the records", async () => {
+    const { start, end } = { start: tm, end: tm.slice(0, 8) + "28" };
+    const res = await pg.request.get(`${BASE}/api/export/settlements?start=${start}&end=${end}`);
+    const text = await res.text();
+    assert(res.status() === 200 && text.includes("E2E Cab to client") && text.includes("E2E Salary Dev One"), `status ${res.status()}`);
+  }, pg);
+  await shot(pg, "32-finance-settlements");
+  pg = H.page;
+  await check("Technology head never sees the salary record", async () => {
+    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    await pg.getByText("E2E Head taxi").first().waitFor();
+    assert(await pg.getByText("E2E Salary Dev One").count() === 0, "salary visible");
+    const res = await pg.request.get(`${BASE}/api/export/settlements?start=${tm}&end=${tm.slice(0, 8)}28`);
+    assert(res.status() === 403, `head export status ${res.status()}`);
+  }, pg);
+  await check("Budget page: department table, charts and drill-down", async () => {
+    await pg.goto(`${BASE}/budget?month=${tm}`);
+    await pg.getByText("Department-wise").waitFor();
+    await pg.getByText("Salaries are not included in your view").waitFor();
+    pg = A.page;
+    await pg.goto(`${BASE}/budget?month=${tm}`);
+    await pg.locator(".recharts-surface").first().waitFor();
+    await pg.getByRole("link", { name: "Marketing" }).first().click();
+    await pg.getByText("E2E Cab to client").first().waitFor();
+    pg = H.page;
+  }, pg);
+  await shot(A.page, "33-admin-budget");
+
+  console.log("\nPhase 3: People");
+  pg = H.page;
+  await check("Head sees team stats and writes a review", async () => {
+    await pg.goto(`${BASE}/people`);
+    await pg.getByText("Test Dev One").first().click();
+    await pg.waitForURL(/\/people\//);
+    await pg.getByRole("radio", { name: "4 of 5" }).click();
+    await pg.fill("#rv-str", "E2E Reliable delivery");
+    await pg.click('button:has-text("Save review")');
+    await expectStatus(pg, "Review saved.");
+  }, pg);
+  await shot(pg, "34-head-person");
+  pg = M.page;
+  await check("Team member cannot open their own People page", async () => {
+    await pg.goto(`${BASE}/people/${users.dev1.id}`);
+    assert(pg.url().includes("/my-day"), `ended at ${pg.url()}`);
+  }, pg);
+  pg = A.page;
+  await check("Overview shows money widgets", async () => {
+    await pg.goto(`${BASE}/overview`);
+    await pg.getByText("Waiting for approval").first().waitFor();
+  }, pg);
+
   // ---------------------------------------------------------------- database rules on the real project
   console.log("\nDatabase rules (direct API calls, bypassing the UI)");
   const sb = {};
@@ -618,6 +798,40 @@ try {
     const b = await sb.dev1.from("activity_logs").insert({ user_id: users.dev2.id, metric_id: m.id });
     assert(a.error && b.error, "allowed");
   });
+
+  await check("API: members read only their own expenses; heads never salaries", async () => {
+    const a = await sb.dev1.from("expenses").select("submitted_by");
+    assert(a.data.every((e) => e.submitted_by === users.dev1.id), "dev1 sees others' expenses");
+    const { data: sal } = await admin.from("expense_categories").select("id").eq("is_salary", true).limit(1).single();
+    const b = await sb.techhead.from("expenses").select("id").eq("category_id", sal.id);
+    assert(b.data.length === 0, "head sees salaries");
+  });
+  await check("API: nobody approves their own; members can't mark paid", async () => {
+    const { data: e } = await admin.from("expenses").select("id").eq("payee", "E2E Head taxi").single();
+    const a = await sb.techhead.from("expenses").update({ status: "approved" }).eq("id", e.id).select();
+    assert(a.error || !a.data.length, "head approved own claim");
+    const { data: f } = await admin.from("expenses").select("id").eq("payee", "E2E Figma seat").single();
+    const b = await sb.dev1.from("expenses").update({ status: "paid" }).eq("id", f.id).select();
+    assert(b.error || !b.data.length, "member marked paid");
+  });
+  await check("API: Finance closes the month only after it is settled; then it is locked", async () => {
+    const a = await sb.finance.rpc("close_period", { p_kind: "month", p_start: tm });
+    assert(a.error, "closed with open claims");
+    for (const payee of ["E2E Figma seat", "E2E Head taxi"]) {
+      const { data: e } = await admin.from("expenses").select("id").eq("payee", payee).single();
+      await admin.from("expenses").update({ status: "rejected", rejection_reason: "e2e" }).eq("id", e.id);
+    }
+    const b = await sb.finance.rpc("close_period", { p_kind: "month", p_start: tm });
+    assert(!b.error, b.error?.message);
+    const c = await sb.finance.from("expenses").insert({ amount: 1, expense_date: tmDay, category_id: (await admin.from("expense_categories").select("id").eq("name", "Travel").single()).data.id, department_id: dept("technology").id, payee: "E2E locked", status: "paid" }).select();
+    assert(c.error, "insert into closed month allowed");
+  });
+  await check("API: team members can't read reviews (not even their own)", async () => {
+    const a = await sb.dev1.from("performance_reviews").select("id");
+    assert(!a.data?.length, "dev1 reads reviews");
+    const b = await sb.finance.from("performance_reviews").select("id");
+    assert(!b.data?.length, "finance reads reviews");
+  });
   await check("API: project progress is effort-weighted", async () => {
     const { data } = await sb.dev1.rpc("project_progress");
     assert(data.length === 1, `sees ${data.length} projects`);
@@ -633,5 +847,5 @@ try {
   console.log(`\n${passed}/${results.length} checks passed`);
   for (const r of results.filter((x) => !x.ok)) console.log(`FAILED: ${r.name}: ${r.msg} ${r.shot}`);
   if (KEEP) console.log(`--keep: test accounts left in place. Clean up with: node tests/e2e/cleanup.mjs --audit-from ${auditFrom}`);
-  else console.log("Cleanup:", await cleanup({ auditFrom }));
+  else console.log("Cleanup:", await cleanup({ auditFrom, since }));
 }

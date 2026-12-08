@@ -3,7 +3,7 @@ import { isHead } from "@/lib/viewer";
 
 export type NavIcon =
   | "home" | "tasks" | "projects" | "departments" | "department" | "users" | "settings" | "activity" | "bell" | "setup"
-  | "overview" | "kpis" | "meetings";
+  | "overview" | "kpis" | "meetings" | "budget" | "settlements" | "people" | "claims";
 
 export interface NavItem { href: string; label: string; icon: NavIcon }
 export interface NavSection { title?: string; items: NavItem[] }
@@ -32,6 +32,12 @@ export function navFor(v: Viewer): NavSection[] {
   if (!v.isSuperAdmin && memberOfProjectDept) main.push({ href: "/projects", label: "Projects", icon: "projects" });
   if (manager) main.push({ href: "/kpis", label: "KPIs", icon: "kpis" });
   main.push({ href: "/meetings", label: "Meetings", icon: "meetings" });
+  if (manager || v.isFinance) {
+    main.push({ href: "/budget", label: "Budget", icon: "budget" });
+    main.push({ href: "/settlements", label: "Settlements", icon: "settlements" });
+  }
+  if (manager) main.push({ href: "/people", label: "People", icon: "people" });
+  main.push({ href: "/claims", label: manager || v.isFinance ? "My claims" : "Claims", icon: "claims" });
 
   const sections: NavSection[] = [{ items: main }];
   if (v.isSuperAdmin) {
