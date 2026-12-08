@@ -11,6 +11,7 @@ export interface Department {
   slug: string;
   uses_projects: boolean;
   kind: DepartmentKind;
+  catalogue_team: boolean;
   created_at: string;
 }
 

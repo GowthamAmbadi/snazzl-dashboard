@@ -20,6 +20,11 @@ export const ROLES = [
   { key: "mkthead", name: "Test Mkt Head", dept: "marketing", head: true },
   { key: "mktmember", name: "Test Mkt Member", dept: "marketing" },
   { key: "finance", name: "Test Finance", dept: "finance", finance: true },
+  { key: "brhead", name: "Test BR Head", dept: "business-relations", head: true },
+  { key: "ankith", name: "Test Ankith", dept: "business-relations" },
+  { key: "rohan", name: "Test Rohan", dept: "business-relations" },
+  { key: "aabh", name: "Test Aabh", dept: "business-relations" },
+  { key: "ops", name: "Test Ops", dept: "operations" },
 ];
 
 export async function domain() {
@@ -34,6 +39,11 @@ export const emailFor = (key, d) => `test-${key}@${d}`;
 export async function cleanup({ auditFrom, since } = {}) {
   const d = await domain();
   const like = `test-%@${d}`;
+  // Phase 4 first, because brands reference the accounts that created them: test brands (their
+  // history, onboarding and credential records cascade), test lists, and the access log.
+  await must(admin.from("brands").delete().like("name", "E2E %"));
+  await must(admin.from("brand_lists").delete().like("name", "E2E %"));
+  await must(admin.from("credential_access_log").delete().like("brand_name", "E2E %"));
   const { data: profs } = await admin.from("profiles").select("id").like("email", like);
   const ids = (profs ?? []).map((p) => p.id);
   const out = {};

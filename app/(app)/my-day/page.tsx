@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { TaskList } from "@/components/tasks/task-list";
 import { MyTargets } from "@/components/targets/my-targets";
+import { MyBrDay } from "@/components/br/my-br-day";
 import { addDays, timeAgo, todayIST, weekStart } from "@/lib/format";
 import { loadLookups } from "@/lib/lookups";
 import { getTasks, isOverdue } from "@/lib/queries";
@@ -87,6 +88,7 @@ export default async function MyDayPage() {
           )}
         </div>
         <div className="space-y-6">
+          {v.departments.some((d) => d.kind === "business_relations" && v.memberships.some((m) => m.department_id === d.id && !m.is_head)) && <MyBrDay supabase={supabase} userId={v.id} />}
           <MyTargets supabase={supabase} userId={v.id} />
           <Card>
             <CardHeader title="Recent updates" action={<Link href="/notifications" className="text-xs text-accent-700 hover:underline">All</Link>} />

@@ -17,6 +17,7 @@ import { TaskForm } from "@/components/tasks/task-form";
 import { TaskList } from "@/components/tasks/task-list";
 import { ViewToggle } from "@/components/tasks/view-toggle";
 import { WorkloadTable } from "@/components/tasks/workload-table";
+import { BrTabs } from "@/components/br/tabs";
 import { todayIST, weekStart } from "@/lib/format";
 import { loadLookups } from "@/lib/lookups";
 import { getProjectProgress, getTasks, isOverdue, weightedProgress, workload } from "@/lib/queries";
@@ -71,6 +72,8 @@ export default async function DepartmentPage({
         title={dept.name}
         description={head ? <>Head: {displayName(head)}</> : v.isSuperAdmin ? <Link href="/admin/departments" className="text-accent-700 hover:underline">No head yet. Make someone head</Link> : undefined}
       />
+
+      {dept.kind === "business_relations" && <BrTabs active="/departments/business-relations" manager />}
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label="Progress" value={`${Math.round(weightedProgress(recent))}%`} hint="Effort-weighted, open + this week" />

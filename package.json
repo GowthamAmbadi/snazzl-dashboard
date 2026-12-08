@@ -14,7 +14,8 @@
     "seed:demo": "tsx scripts/seed-demo.ts",
     "db:push": "supabase db push",
     "test:e2e": "node tests/e2e/run.mjs",
-    "test:e2e:cleanup": "node tests/e2e/cleanup.mjs"
+    "test:e2e:cleanup": "node tests/e2e/cleanup.mjs",
+    "import:br": "tsx scripts/import-br-excel.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -36,6 +37,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "exceljs": "^4.4.0",
     "playwright": "^1.65.2",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",

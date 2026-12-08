@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  Activity, Bell, Building2, CalendarDays, IdCard, PiggyBank, Receipt, Wallet, FolderKanban, Gauge, House, LayoutDashboard, LayoutGrid, ListChecks, LogOut, Menu, Rocket, Settings, Users, X,
+  Activity, Bell, Building2, CalendarDays, IdCard, PackageCheck, PiggyBank, Receipt, Store, Wallet, FolderKanban, Gauge, House, LayoutDashboard, LayoutGrid, ListChecks, LogOut, Menu, Rocket, Settings, Users, X,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";
@@ -13,7 +13,7 @@ const icons: Record<NavIcon, typeof House> = {
   home: House, tasks: ListChecks, projects: FolderKanban, departments: LayoutGrid, department: Building2,
   users: Users, settings: Settings, activity: Activity, bell: Bell, setup: Rocket,
   overview: LayoutDashboard, kpis: Gauge, meetings: CalendarDays,
-  budget: PiggyBank, settlements: Wallet, people: IdCard, claims: Receipt,
+  budget: PiggyBank, settlements: Wallet, people: IdCard, claims: Receipt, br: Store, catalogues: PackageCheck,
 };
 
 export function AppShell({

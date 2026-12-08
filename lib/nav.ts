@@ -3,7 +3,7 @@ import { isHead } from "@/lib/viewer";
 
 export type NavIcon =
   | "home" | "tasks" | "projects" | "departments" | "department" | "users" | "settings" | "activity" | "bell" | "setup"
-  | "overview" | "kpis" | "meetings" | "budget" | "settlements" | "people" | "claims";
+  | "overview" | "kpis" | "meetings" | "budget" | "settlements" | "people" | "claims" | "br" | "catalogues";
 
 export interface NavItem { href: string; label: string; icon: NavIcon }
 export interface NavSection { title?: string; items: NavItem[] }
@@ -20,7 +20,8 @@ export function navFor(v: Viewer): NavSection[] {
     main.push({ href: "/departments", label: "Departments", icon: "departments" });
     main.push({ href: "/tasks", label: "Tasks", icon: "tasks" });
   } else if (isHead(v)) {
-    for (const d of headDepts) main.push({ href: `/departments/${d.slug}`, label: d.name, icon: "department" });
+    // The BR head's department lives in the Business Relations workspace (with a Tasks tab).
+    for (const d of headDepts.filter((x) => x.kind !== "business_relations")) main.push({ href: `/departments/${d.slug}`, label: d.name, icon: "department" });
     main.push({ href: "/tasks", label: "Tasks", icon: "tasks" });
   } else {
     main.push({ href: "/tasks", label: "My tasks", icon: "tasks" });
@@ -30,6 +31,13 @@ export function navFor(v: Viewer): NavSection[] {
     (m) => !m.is_head && v.departments.find((d) => d.id === m.department_id)?.uses_projects,
   );
   if (!v.isSuperAdmin && memberOfProjectDept) main.push({ href: "/projects", label: "Projects", icon: "projects" });
+  const br = v.departments.find((d) => d.kind === "business_relations");
+  const brManager = !!br && (v.isSuperAdmin || v.headOf.includes(br.id));
+  const brMember = !!br && v.memberships.some((m) => m.department_id === br.id);
+  if (brManager) main.push({ href: "/br", label: "Business Relations", icon: "br" });
+  else if (brMember) main.push({ href: "/br/brands", label: "My brands", icon: "br" });
+  const catalogueTeam = v.departments.some((d) => d.catalogue_team && v.memberships.some((m) => m.department_id === d.id));
+  if (catalogueTeam) main.push({ href: "/br/catalogues", label: "Catalogues", icon: "catalogues" });
   if (manager) main.push({ href: "/kpis", label: "KPIs", icon: "kpis" });
   main.push({ href: "/meetings", label: "Meetings", icon: "meetings" });
   if (manager || v.isFinance) {
@@ -37,7 +45,7 @@ export function navFor(v: Viewer): NavSection[] {
     main.push({ href: "/settlements", label: "Settlements", icon: "settlements" });
   }
   if (manager) main.push({ href: "/people", label: "People", icon: "people" });
-  main.push({ href: "/claims", label: manager || v.isFinance ? "My claims" : "Claims", icon: "claims" });
+  main.push({ href: "/claims", label: manager || v.isFinance ? "My claims" : brMember ? "My expenses" : "Claims", icon: "claims" });
 
   const sections: NavSection[] = [{ items: main }];
   if (v.isSuperAdmin) {

@@ -48,6 +48,12 @@ await cleanup(); // leftovers from an interrupted run
 
 const { data: depts } = await admin.from("departments").select("id, slug, name");
 const dept = (slug) => depts.find((x) => x.slug === slug);
+// Never displace a real department head: test heads are only created where none exists.
+{
+  const headDepts = ROLES.filter((r) => r.head).map((r) => dept(r.dept)?.id);
+  const { data: realHeads } = await admin.from("department_members").select("department_id").eq("is_head", true).in("department_id", headDepts);
+  if (realHeads?.length) throw new Error("A real department head exists in a department the test uses; refusing to run.");
+}
 const users = {};
 for (const r of ROLES) {
   const email = emailFor(r.key, D);
@@ -709,6 +715,189 @@ try {
     await pg.getByText("Waiting for approval").first().waitFor();
   }, pg);
 
+  // ================================================================ PHASE 4
+  console.log("\nPhase 4: Business Relations");
+  const BH = await login("brhead");
+  pg = BH.page;
+  await check("BR head: workspace with all tabs; creates the shared lists", async () => {
+    assert((await sidebarText(pg)).includes("Business Relations"), "no BR nav");
+    await pg.goto(`${BASE}/br/team`);
+    for (const t of ["Overview", "Tasks", "Brand acquisition", "Onboarded brands", "Partner credentials", "Expenses", "Weekly targets", "Team"]) await pg.getByRole("link", { name: t, exact: true }).first().waitFor();
+    for (const name of ["E2E Ankith, Rohan", "E2E Aabhhieshek"]) {
+      await pg.fill('input[aria-label="List name"]', name);
+      await pg.click('button:has-text("Create list")');
+      await expectStatus(pg, "List created.");
+    }
+    const add = async (listName, person) => {
+      const row = pg.locator("div.flex-wrap", { has: pg.getByText(listName, { exact: true }) }).first();
+      await row.locator('select[aria-label="Add person to list"]').selectOption({ label: person });
+      await row.getByRole("button", { name: "Add" }).click();
+      await row.getByText(person).first().waitFor();
+    };
+    await add("E2E Ankith, Rohan", "Test Ankith");
+    await add("E2E Ankith, Rohan", "Test Rohan");
+    await add("E2E Aabhhieshek", "Test Aabh");
+  }, pg);
+  await shot(pg, "40-brhead-team");
+
+  const AN = await login("ankith");
+  const RO = await login("rohan");
+  const AB = await login("aabh");
+  pg = AN.page;
+  await check("Member: 'My brands' in the menu; adds a brand to the shared list", async () => {
+    assert((await sidebarText(pg)).includes("My brands"), "no My brands");
+    await pg.goto(`${BASE}/br/brands`);
+    await openAllDetails(pg);
+    await pg.fill("#bf-name", "E2E Kalki Fashion");
+    await pg.fill("#bf-lead", "Meera");
+    await pg.fill("#bf-phone", "98450 00000");
+    await pg.fill("#bf-poc", "Ankith");
+    await pg.click('button:has-text("Add brand")');
+    await expectStatus(pg, "Brand added.");
+  }, pg);
+  let kalki;
+  await check("Shared list: the partner sees and updates the same record; others don't see it", async () => {
+    kalki = (await admin.from("brands").select("id").eq("name", "E2E Kalki Fashion").single()).data.id;
+    pg = RO.page;
+    await pg.goto(`${BASE}/br/brands/${kalki}`);
+    await pg.fill("#bf-status", "Call back Monday");
+    await pg.click('button:has-text("Save details")');
+    await expectStatus(pg, "Saved.");
+    pg = AN.page;
+    await pg.goto(`${BASE}/br/brands`);
+    await pg.getByText("Call back Monday").first().waitFor();
+    const res = await AB.page.goto(`${BASE}/br/brands/${kalki}`);
+    assert(res.status() === 404, `other list got ${res.status()}`);
+  }, AN.page);
+  pg = AN.page;
+  await check("Stage change needs a remark; history keeps who, when, old, new, remark", async () => {
+    await pg.goto(`${BASE}/br/brands/${kalki}`);
+    await pg.selectOption("#sf-stage", "follow_up_required");
+    await pg.click('button:has-text("Change stage")');
+    assert(!(await pg.locator("#sf-remark").evaluate((el) => el.checkValidity())), "empty remark accepted");
+    await pg.fill("#sf-remark", "Asked to call after Diwali");
+    await pg.click('button:has-text("Change stage")');
+    await expectStatus(pg, "Stage changed.");
+    await pg.reload();
+    await pg.getByText("Asked to call after Diwali").first().waitFor();
+    await pg.getByText("Test Ankith").first().waitFor();
+  }, pg);
+  await check("Moving to Onboarded creates the onboarded and partner records", async () => {
+    await pg.selectOption("#sf-stage", "onboarded");
+    await pg.fill("#sf-remark", "Agreement signed");
+    await pg.click('button:has-text("Change stage")');
+    await expectStatus(pg, "Stage changed.");
+    await pg.goto(`${BASE}/br/onboarded`);
+    const row = pg.locator("li", { hasText: "E2E Kalki Fashion" });
+    await row.getByText("Commission missing").waitFor();
+    await row.getByText("Edit").click();
+    await row.locator('input[name="commission_pct"]').fill("18");
+    await row.getByRole("button", { name: "Save" }).click();
+    await row.getByText("18%").first().waitFor();
+  }, pg);
+  await check("Member sees the partner row but never a password control", async () => {
+    await pg.goto(`${BASE}/br/credentials`);
+    await pg.getByText("E2E Kalki Fashion").first().waitFor();
+    assert(await pg.getByRole("button", { name: "Reveal password" }).count() === 0, "reveal offered to member");
+    await openAllDetails(pg);
+    assert(await pg.locator('input[name="password"]').count() === 0, "password field offered to member");
+  }, pg);
+  await shot(pg, "41-member-brand");
+
+  pg = BH.page;
+  await check("BR head sets a password, reveals it once, and the view is logged", async () => {
+    await pg.goto(`${BASE}/br/credentials`);
+    const row = pg.locator("li", { hasText: "E2E Kalki Fashion" });
+    await row.getByText("Edit").click();
+    await row.locator('input[name="email"]').fill("partner@kalki.example");
+    await row.locator('input[name="password"]').fill("Kalki#2026");
+    await row.getByRole("button", { name: "Save" }).click();
+    await expectStatus(pg, "Saved.");
+    await pg.reload();
+    const r2 = pg.locator("li", { hasText: "E2E Kalki Fashion" });
+    assert(await r2.getByText("Kalki#2026").count() === 0, "password shown without reveal");
+    await r2.getByRole("button", { name: "Reveal password" }).click();
+    await r2.getByText("Kalki#2026").waitFor();
+    await pg.reload();
+    await pg.getByText("Viewed the password for").first().waitFor();
+  }, pg);
+  await shot(pg, "42-brhead-credentials");
+
+  const OP = await login("ops");
+  pg = OP.page;
+  await check("Operations: catalogue queue without credentials; marks catalogue updated", async () => {
+    assert((await sidebarText(pg)).includes("Catalogues"), "no Catalogues nav");
+    await pg.goto(`${BASE}/br/catalogues`);
+    const row = pg.locator("tr", { hasText: "E2E Kalki Fashion" });
+    await row.waitFor();
+    assert(await pg.getByText("partner@kalki.example").count() === 0, "email visible to Operations");
+    await row.getByRole("button", { name: "Catalogue updated" }).click();
+    await row.getByText("Ready to onboard").waitFor();
+    await pg.goto(`${BASE}/br/credentials`);
+    assert(pg.url().includes("/my-day"), `credentials -> ${pg.url()}`);
+  }, pg);
+
+  pg = BH.page;
+  await check("BR head: overview, filter by person, expenses and team", async () => {
+    await pg.goto(`${BASE}/br`);
+    await pg.getByText("Lead pipeline").waitFor();
+    await pg.getByText("Brands contacted").first().waitFor();
+    await pg.goto(`${BASE}/br/brands?person=${users.ankith.id}`);
+    await pg.getByText("E2E Kalki Fashion").first().waitFor();
+    await pg.goto(`${BASE}/br/brands?person=${users.aabh.id}`);
+    assert(await pg.getByText("E2E Kalki Fashion").count() === 0, "filter by person wrong");
+    await pg.goto(`${BASE}/br/expenses`);
+    await pg.getByText("same records as Settlements").waitFor();
+  }, pg);
+  await shot(pg, "43-brhead-overview");
+  pg = AN.page;
+  await check("Member's My day: brands card and weekly target counts (no scores)", async () => {
+    await pg.goto(`${BASE}/my-day`);
+    await pg.locator("div.rounded-xl", { hasText: "My brands" }).first().waitFor();
+    const card = pg.locator("div.rounded-xl", { hasText: "This week's targets" }).first();
+    const line = await card.locator("li", { hasText: "Brands onboarded" }).first().innerText();
+    assert(/1\s*of 2/.test(line.replace(/\n/g, " ")), line);
+    assert(!/%/.test(await card.innerText()), "score shown");
+  }, pg);
+  await shot(pg, "44-member-my-day");
+
+  // ================================================================ IMPORTED DATA (read-only)
+  console.log("\nImported Business Relations data (read-only checks)");
+  const { count: realBrands } = await admin.from("brands").select("id", { count: "exact", head: true }).not("name", "like", "E2E %");
+  if (realBrands > 0) {
+    pg = A.page; // Super Admin sees every list
+    await check(`Super Admin sees all ${realBrands} imported brands, and the page loads quickly`, async () => {
+      const t0 = Date.now();
+      await pg.goto(`${BASE}/br/brands`);
+      await pg.locator("tbody tr").first().waitFor();
+      const ms = Date.now() - t0;
+      const rows = await pg.locator("tbody tr").count();
+      assert(rows >= realBrands, `table shows ${rows}`);
+      assert(ms < 8000, `took ${ms} ms`);
+    }, pg);
+    await check("Overview counts and lists from the import", async () => {
+      await pg.goto(`${BASE}/br`);
+      for (const l of ["Aabhhieshek", "Ankith, Rohan", "Rahul, Lokesh", "Rohith, PV", "Onboarded (imported)"]) await pg.getByRole("link", { name: l, exact: true }).first().waitFor();
+    }, pg);
+    await check("Imported history, onboarded records and hidden passwords are shown", async () => {
+      const { data: b } = await admin.from("brands").select("id").eq("stage", "onboarded").not("name", "like", "E2E %").limit(1).single();
+      await pg.goto(`${BASE}/br/brands/${b.id}`);
+      await pg.getByText("Imported from Excel").first().waitFor();
+      await pg.goto(`${BASE}/br/onboarded`);
+      assert((await pg.getByText("Commission missing").count()) >= 1, "missing commission not flagged");
+      await pg.goto(`${BASE}/br/credentials`);
+      const reveals = await pg.getByRole("button", { name: "Reveal password" }).count();
+      assert(reveals >= 8, `only ${reveals} reveal buttons`);
+      assert(await pg.locator("code").count() === 0, "a password is visible without Reveal");
+    }, pg);
+    pg = AN.page; // a BR member on an E2E list only
+    await check("A BR member on another list sees none of the imported brands", async () => {
+      const { data: one } = await admin.from("brands").select("name").not("name", "like", "E2E %").limit(1).single();
+      await pg.goto(`${BASE}/br/brands?q=${encodeURIComponent(one.name)}`);
+      await pg.getByText("No brands match").waitFor();
+    }, pg);
+  }
+
   // ---------------------------------------------------------------- database rules on the real project
   console.log("\nDatabase rules (direct API calls, bypassing the UI)");
   const sb = {};
@@ -831,6 +1020,36 @@ try {
     assert(!a.data?.length, "dev1 reads reviews");
     const b = await sb.finance.from("performance_reviews").select("id");
     assert(!b.data?.length, "finance reads reviews");
+  });
+
+  for (const k of ["ankith", "aabh", "brhead", "ops"]) {
+    sb[k] = userClient();
+    const r = await sb[k].auth.signInWithPassword({ email: users[k].email, password: users[k].password });
+    if (r.error) throw r.error;
+  }
+  await check("API: stage can't be changed directly; history can't be edited", async () => {
+    const { data: b } = await admin.from("brands").select("id").eq("name", "E2E Kalki Fashion").single();
+    const a = await sb.ankith.from("brands").update({ stage: "denied_partnership" }).eq("id", b.id).select();
+    assert(a.error, "direct stage change allowed");
+    const h = await sb.brhead.from("brand_stage_history").update({ remark: "edited" }).eq("brand_id", b.id).select();
+    assert(h.error || !h.data.length, "history edited");
+  });
+  await check("API: passwords only for the Super Admin and BR head; secrets table unreadable", async () => {
+    const { data: c } = await admin.from("partner_credentials").select("id, brand_id").limit(50);
+    const { data: b } = await admin.from("brands").select("id").eq("name", "E2E Kalki Fashion").single();
+    const cred = c.find((x) => x.brand_id === b.id);
+    const a = await sb.ankith.rpc("reveal_partner_password", { p_credential: cred.id });
+    const o = await sb.ops.rpc("reveal_partner_password", { p_credential: cred.id });
+    const s1 = await sb.brhead.from("partner_credential_secrets").select("*");
+    assert(a.error && o.error && (s1.error || !s1.data.length), "password readable");
+    const ok = await sb.brhead.rpc("reveal_partner_password", { p_credential: cred.id });
+    assert(ok.data === "Kalki#2026", "head could not reveal");
+  });
+  await check("API: other lists and other departments see no brands; Operations no credentials", async () => {
+    const a = await sb.aabh.from("brands").select("id").eq("name", "E2E Kalki Fashion");
+    const b = await sb.dev1.from("brands").select("id");
+    const c = await sb.ops.from("partner_credentials").select("id");
+    assert(!a.data?.length && !b.data?.length && !c.data?.length, "visible");
   });
   await check("API: project progress is effort-weighted", async () => {
     const { data } = await sb.dev1.rpc("project_progress");
