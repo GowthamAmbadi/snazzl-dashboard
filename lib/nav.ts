@@ -2,15 +2,19 @@ import type { Viewer } from "@/lib/viewer";
 import { isHead } from "@/lib/viewer";
 
 export type NavIcon =
-  | "home" | "tasks" | "projects" | "departments" | "department" | "users" | "settings" | "activity" | "bell" | "setup";
+  | "home" | "tasks" | "projects" | "departments" | "department" | "users" | "settings" | "activity" | "bell" | "setup"
+  | "overview" | "kpis" | "meetings";
 
 export interface NavItem { href: string; label: string; icon: NavIcon }
 export interface NavSection { title?: string; items: NavItem[] }
 
 /** Sidebar entries for the viewer. Hiding a link is a convenience; the database enforces access. */
 export function navFor(v: Viewer): NavSection[] {
-  const main: NavItem[] = [{ href: "/my-day", label: "My day", icon: "home" }];
   const headDepts = v.departments.filter((d) => v.headOf.includes(d.id));
+  const manager = v.isSuperAdmin || headDepts.length > 0;
+  const main: NavItem[] = manager
+    ? [{ href: "/overview", label: "Overview", icon: "overview" }, { href: "/my-day", label: "My day", icon: "home" }]
+    : [{ href: "/my-day", label: "My day", icon: "home" }];
 
   if (v.isSuperAdmin) {
     main.push({ href: "/departments", label: "Departments", icon: "departments" });
@@ -26,6 +30,8 @@ export function navFor(v: Viewer): NavSection[] {
     (m) => !m.is_head && v.departments.find((d) => d.id === m.department_id)?.uses_projects,
   );
   if (!v.isSuperAdmin && memberOfProjectDept) main.push({ href: "/projects", label: "Projects", icon: "projects" });
+  if (manager) main.push({ href: "/kpis", label: "KPIs", icon: "kpis" });
+  main.push({ href: "/meetings", label: "Meetings", icon: "meetings" });
 
   const sections: NavSection[] = [{ items: main }];
   if (v.isSuperAdmin) {

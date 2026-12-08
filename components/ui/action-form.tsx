@@ -27,12 +27,20 @@ export function ActionForm({
 }) {
   const [state, formAction, pending] = useActionState(action, null);
   const ref = useRef<HTMLFormElement>(null);
+  // Run the success handling exactly once per server response. The callback is read from a
+  // ref, so a parent passing a new inline function on every render can't retrigger it (which
+  // looped: onSuccess -> parent setState -> new onSuccess -> effect -> onSuccess ...).
+  const onSuccessRef = useRef(onSuccess);
+  const handled = useRef<ActionState>(null);
   useEffect(() => {
-    if (state?.ok) {
-      if (resetOnSuccess) ref.current?.reset();
-      onSuccess?.();
-    }
-  }, [state, resetOnSuccess, onSuccess]);
+    onSuccessRef.current = onSuccess;
+  });
+  useEffect(() => {
+    if (!state?.ok || handled.current === state) return;
+    handled.current = state;
+    if (resetOnSuccess) ref.current?.reset();
+    onSuccessRef.current?.();
+  }, [state, resetOnSuccess]);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();

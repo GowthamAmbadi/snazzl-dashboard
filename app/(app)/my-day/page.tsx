@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { TaskList } from "@/components/tasks/task-list";
+import { MyTargets } from "@/components/targets/my-targets";
 import { addDays, timeAgo, todayIST, weekStart } from "@/lib/format";
 import { loadLookups } from "@/lib/lookups";
 import { getTasks, isOverdue } from "@/lib/queries";
@@ -86,6 +87,7 @@ export default async function MyDayPage() {
           )}
         </div>
         <div className="space-y-6">
+          <MyTargets supabase={supabase} userId={v.id} />
           <Card>
             <CardHeader title="Recent updates" action={<Link href="/notifications" className="text-xs text-accent-700 hover:underline">All</Link>} />
             {(notes as Notification[] | null)?.length ? (

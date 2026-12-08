@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const configured = Boolean(env.supabaseUrl && env.supabaseKey);
   if (configured && !sp.error) {
     const viewer = await getViewer();
-    if (viewer?.profile.active) redirect(sp.next && sp.next.startsWith("/") ? sp.next : "/my-day");
+    if (viewer?.profile.active) redirect(sp.next && sp.next.startsWith("/") ? sp.next : "/");
   }
   const error = sp.error ? ERRORS[sp.error] ?? decodeURIComponent(sp.error_description ?? sp.error) : null;
 

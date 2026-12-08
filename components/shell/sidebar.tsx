@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  Activity, Bell, Building2, FolderKanban, House, LayoutGrid, ListChecks, LogOut, Menu, Rocket, Settings, Users, X,
+  Activity, Bell, Building2, CalendarDays, FolderKanban, Gauge, House, LayoutDashboard, LayoutGrid, ListChecks, LogOut, Menu, Rocket, Settings, Users, X,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";
@@ -12,6 +12,7 @@ import type { NavIcon, NavSection } from "@/lib/nav";
 const icons: Record<NavIcon, typeof House> = {
   home: House, tasks: ListChecks, projects: FolderKanban, departments: LayoutGrid, department: Building2,
   users: Users, settings: Settings, activity: Activity, bell: Bell, setup: Rocket,
+  overview: LayoutDashboard, kpis: Gauge, meetings: CalendarDays,
 };
 
 export function AppShell({
@@ -31,7 +32,7 @@ export function AppShell({
   const nav = (
     <nav className="flex h-full flex-col">
       <div className="flex h-14 items-center justify-between px-4">
-        <Link href="/my-day" className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2">
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-600 text-sm font-bold text-white">S</span>
           <span className="text-[15px] font-semibold tracking-tight text-slate-900">Snazzl</span>
         </Link>

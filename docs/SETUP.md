@@ -81,11 +81,34 @@ Invited people sign in with Google at the app's URL. No invitation email is sent
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `NEXT_PUBLIC_SITE_URL`, set to your live URL.
    - `NEXT_PUBLIC_COMPANY_DOMAIN`
-
-   The app does not need `SUPABASE_SECRET_KEY` in Phase 1, so leave it out.
+   - `SUPABASE_SECRET_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. These are used on the
+     server only, for meetings. Never give them a `NEXT_PUBLIC_` name.
 3. Deploy. Then add the live URL in two places:
    - Supabase **Redirect URLs**: `https://<live>/auth/callback`, and set it as the Site URL.
    - Google Cloud **Authorised JavaScript origins**.
+
+## 5. Google Calendar for meetings (Phase 2)
+
+The Super Admin and department heads connect their own Google Calendar once, from the
+**Meetings** page. Snazzl creates the event with a Google Meet link and Google emails the
+invitations. Calendar keys are stored encrypted in the database. The encryption key is created
+inside Supabase Vault by the Phase 2 migration, so there is no key for you to make.
+
+1. In Google Cloud (project **Snazzl**), go to **APIs & Services → Library**, search for
+   **Google Calendar API**, and click **Enable**.
+2. Open **Google Auth Platform → Data Access → Add or remove scopes** and add
+   `.../auth/calendar.events`. Click **Update**, then **Save**. Because the app is Internal,
+   Google doesn't need to review it.
+3. Open **Google Auth Platform → Clients → Snazzl web**. Under **Authorised redirect URIs**, add:
+   - `http://localhost:3000/api/google/callback`
+   - later, `https://<your-live-domain>/api/google/callback`
+
+   Then click **Save**.
+4. In `.env.local`, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (the same OAuth client as
+   sign-in), and check that `SUPABASE_SECRET_KEY` is set. The server now uses it to store and
+   read calendar keys.
+5. Restart `npm run dev`, open **Meetings**, and click **Connect Google Calendar**. Use the same
+   Google account you sign in to Snazzl with.
 
 ## Demo data (never in production)
 
@@ -99,6 +122,12 @@ To sign in as those users, set `NEXT_PUBLIC_ENABLE_DEV_LOGIN=true` and turn the 
 provider on, both in the test project only.
 
 ## Tests
+
+`npm run test:e2e` runs the full browser check against your Supabase project. Before running it:
+- Turn the Email provider on, and turn it off again afterwards.
+- Start the app with `NEXT_PUBLIC_ENABLE_DEV_LOGIN=true`.
+
+It creates temporary test-…@ accounts and deletes everything they made when it finishes.
 
 `npm test` runs the permission tests. They apply the real migrations to an in-process Postgres
 (PGlite) and check, role by role, what each person can and cannot read or change. Docker is not

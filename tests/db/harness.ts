@@ -78,3 +78,13 @@ export function as(db: Db, userId: string | null) {
 export async function asOwner<T = Record<string, unknown>>(db: Db, sql: string, params: unknown[] = []) {
   return (await db.query<T>(sql, params)).rows;
 }
+
+/** Runs as the server key (Supabase service_role: bypasses RLS, used only by server code). */
+export async function asService<T = Record<string, unknown>>(db: Db, sql: string, params: unknown[] = []) {
+  await db.exec("set role service_role");
+  try {
+    return (await db.query<T>(sql, params)).rows;
+  } finally {
+    await db.exec("reset role");
+  }
+}

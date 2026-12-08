@@ -63,14 +63,19 @@ for (const r of ROLES) {
 console.log("Created test accounts:", Object.keys(users).join(", "));
 
 const browser = await chromium.launch();
+const browserErrors = [];
 async function login(key, viewport = { width: 1366, height: 900 }) {
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
+  // Any error in the browser console (e.g. a React render loop) fails the run.
+  page.on("pageerror", (e) => browserErrors.push(`${key}: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") browserErrors.push(`${key}: ${m.text()}`); });
   await page.goto(`${BASE}/login`);
   await page.fill('input[name="email"]', users[key].email);
   await page.fill('input[name="password"]', users[key].password);
   await page.click('form button[type="submit"]:has-text("Sign in")');
-  await page.waitForURL(/\/my-day/, { timeout: 30000 });
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 });
+  await page.waitForLoadState("networkidle");
   return { ctx, page };
 }
 const openAllDetails = (page) => page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
@@ -108,7 +113,7 @@ try {
   let pg = A.page;
   await check("Sidebar shows admin sections", async () => {
     const s = await sidebarText(pg);
-    for (const t of ["My day", "Departments", "Tasks", "People & access", "Department settings", "Activity log"]) assert(s.includes(t), `missing ${t}`);
+    for (const t of ["Overview", "My day", "Departments", "Tasks", "KPIs", "Meetings", "People & access", "Department settings", "Activity log"]) assert(s.includes(t), `missing ${t}`);
   }, pg);
   await shot(pg, "01-admin-my-day");
   await check("Departments table lists all departments", async () => {
@@ -250,10 +255,11 @@ try {
   pg = M.page;
   await check("Member sidebar: My day, My tasks, Projects only", async () => {
     const s = await sidebarText(pg);
-    for (const t of ["My day", "My tasks", "Projects"]) assert(s.includes(t), `missing ${t}`);
-    for (const t of ["Departments", "People & access", "Activity log"]) assert(!s.includes(t), `shows ${t}`);
+    for (const t of ["My day", "My tasks", "Projects", "Meetings"]) assert(s.includes(t), `missing ${t}`);
+    for (const t of ["Departments", "People & access", "Activity log", "Overview", "KPIs"]) assert(!s.includes(t), `shows ${t}`);
   }, pg);
   await check("My day shows the overdue task and assignment notification", async () => {
+    await pg.goto(`${BASE}/my-day`);
     await pg.getByText("E2E Build cart page").first().waitFor();
     await pg.getByText("New task: E2E Build cart page").first().waitFor();
   }, pg);
@@ -342,6 +348,187 @@ try {
     assert(pg.url().includes("/tasks"), `ended at ${pg.url()}`);
   }, pg);
 
+  // ================================================================ PHASE 2
+  console.log("\nPhase 2: Overview, KPIs, weekly targets (Super Admin)");
+  pg = A.page;
+  await check("Super Admin lands on Overview with all sections", async () => {
+    await pg.goto(`${BASE}/`);
+    await pg.waitForURL(/\/overview/);
+    for (const t of ["KPIs", "Department progress", "Upcoming meetings", "Overdue tasks", "Planned vs spent", "Pending settlements"]) await pg.getByText(t, { exact: false }).first().waitFor();
+    await pg.getByText("E2E Build cart page").first().waitFor();
+  }, pg);
+  await shot(pg, "20-admin-overview");
+  await check("KPI cannot be saved without a definition (browser blocks empty fields)", async () => {
+    await pg.goto(`${BASE}/kpis`);
+    await openAllDetails(pg);
+    await pg.selectOption("#kf-dept", { label: "Marketing" });
+    await pg.fill("#kf-name", "E2E Qualified leads");
+    await pg.fill("#kf-target", "40");
+    await pg.click('button:has-text("Add KPI")');
+    const valid = await pg.locator("#kf-counted").evaluate((el) => el.checkValidity());
+    assert(!valid, "empty definition accepted");
+  }, pg);
+  await check("Super Admin adds a manual KPI with its definition", async () => {
+    await pg.fill("#kf-counted", "Leads with a completed discovery call");
+    await pg.fill("#kf-formula", "Count of leads moved to Qualified");
+    await pg.fill("#kf-perioddef", "Calendar month, IST");
+    await pg.fill("#kf-unit", "leads");
+    await pg.click('button:has-text("Add KPI")');
+    await expectStatus(pg, "KPI added.");
+    await pg.goto(`${BASE}/kpis`);
+    await pg.getByText("E2E Qualified leads").first().waitFor();
+    await pg.getByText("Leads with a completed discovery call").first().waitFor();
+  }, pg);
+  await check("Automatic KPI (tasks completed) prefills its definition", async () => {
+    await pg.goto(`${BASE}/kpis`);
+    await openAllDetails(pg);
+    await pg.selectOption("#kf-dept", { label: "Technology" });
+    await pg.fill("#kf-name", "E2E Tasks shipped");
+    await pg.selectOption("#kf-source", "tasks_completed");
+    await pg.selectOption("#kf-period", "weekly");
+    await pg.fill("#kf-target", "5");
+    assert((await pg.inputValue("#kf-formula")).includes("completion date"), "formula not prefilled");
+    await pg.fill("#kf-perioddef", "Monday to Sunday, IST");
+    await pg.click('button:has-text("Add KPI")');
+    await expectStatus(pg, "KPI added.");
+  }, pg);
+  await check("Record an actual; KPI page shows status, chart and table", async () => {
+    await pg.goto(`${BASE}/kpis`);
+    await pg.getByRole("link", { name: /E2E Qualified leads/ }).first().click();
+    await pg.waitForURL(/\/kpis\/[0-9a-f-]{36}/);
+    await pg.fill("#rv-actual", "34");
+    await pg.click('button:has-text("Save actual")');
+    await expectStatus(pg, "Actual saved.");
+    await pg.reload();
+    await pg.getByText("At risk").first().waitFor(); // 34 of 40 = 85%
+    await pg.locator(".recharts-surface").first().waitFor();
+    await pg.getByText("What is counted").first().waitFor();
+  }, pg);
+  await shot(pg, "21-admin-kpi-detail");
+  await check("Weekly targets: add a target and set Dev One's number", async () => {
+    await pg.goto(`${BASE}/kpis/targets?dept=technology`);
+    await pg.fill("#nm-label", "E2E Demos given");
+    await pg.fill("#nm-default", "3");
+    await pg.click('button:has-text("Add target")');
+    await expectStatus(pg, "Target added.");
+    await pg.reload();
+    await pg.fill('input[aria-label="Test Dev One E2E Demos given target"]', "5");
+    await pg.click('button:has-text("Save targets")');
+    await expectStatus(pg, "Targets saved.");
+  }, pg);
+  await shot(pg, "22-admin-targets");
+
+  console.log("\nPhase 2: Technology head");
+  pg = H.page;
+  await check("Head sees only Technology KPIs", async () => {
+    await pg.goto(`${BASE}/kpis`);
+    await pg.getByText("E2E Tasks shipped").first().waitFor();
+    assert(await pg.getByText("E2E Qualified leads").count() === 0, "sees Marketing KPI");
+  }, pg);
+  await check("Head cannot open a Marketing KPI by URL", async () => {
+    const { data } = await admin.from("kpis").select("id").eq("name", "E2E Qualified leads").single();
+    const res = await pg.goto(`${BASE}/kpis/${data.id}`);
+    assert(res.status() === 404, `status ${res.status()}`);
+  }, pg);
+  await check("Automatic KPI counts this week's finished tasks", async () => {
+    // Dev Two finishes a task now; the weekly KPI should count it.
+    const { data: t } = await admin.from("tasks").select("id").eq("title", "E2E Payment page").single();
+    await admin.from("tasks").update({ status: "done" }).eq("id", t.id);
+    await pg.goto(`${BASE}/kpis`);
+    const row = pg.locator("li", { hasText: "E2E Tasks shipped" });
+    await row.getByText(/^1 tasks?$/).first().waitFor();
+  }, pg);
+  await check("Head's Overview shows only their department", async () => {
+    await pg.goto(`${BASE}/overview`);
+    await pg.getByRole("link", { name: "Technology" }).first().waitFor();
+    assert(await pg.locator("table").getByRole("link", { name: "Marketing" }).count() === 0, "shows Marketing row");
+  }, pg);
+
+  console.log("\nPhase 2: meetings");
+  // Give the head a (dummy) calendar connection so the scheduling form shows. Stored encrypted
+  // by the database; also proves the Vault key exists on this project.
+  {
+    const r = await admin.rpc("store_google_connection", { p_user: users.techhead.id, p_email: users.techhead.email, p_refresh_token: "dummy-refresh-token", p_scopes: "calendar.events" });
+    if (r.error) throw r.error;
+  }
+  await check("Head: only their own department can be invited whole", async () => {
+    await pg.goto(`${BASE}/meetings`);
+    await pg.getByText("Invite whole departments").waitFor();
+    const labels = await pg.locator('input[name="department_ids"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    assert(labels.length === 1 && labels[0].startsWith("Technology"), `offered ${labels.join(", ")}`);
+  }, pg);
+  await check("Head: invitee list is shown before sending", async () => {
+    await pg.fill("#sm-title", "E2E Sprint review");
+    await pg.locator('input[name="department_ids"]').first().check();
+    await pg.fill('input[aria-label="Search people"]', "Mkt Member");
+    await pg.locator("label", { hasText: "Test Mkt Member" }).locator("input").check();
+    await pg.click('button:has-text("Review invitees")');
+    await pg.getByText("3 people will be invited").waitFor();
+    await pg.getByText(users.mktmember.email).waitFor();
+  }, pg);
+  await shot(pg, "23-head-meeting-preview");
+  await check("Head: if Google refuses, a clear error shows and nothing is recorded", async () => {
+    await pg.click('button:has-text("Send invites with Meet link")');
+    await pg.locator('[role="alert"]').first().waitFor({ timeout: 20000 });
+    const { count } = await admin.from("meetings").select("id", { count: "exact", head: true }).eq("title", "E2E Sprint review");
+    assert(count === 0, "meeting was recorded");
+  }, pg);
+  // Record a meeting as the head (as if Google had accepted it) to test what invitees see.
+  const hc = userClient();
+  await hc.auth.signInWithPassword({ email: users.techhead.email, password: users.techhead.password });
+  {
+    const start = new Date(Date.now() + 2 * 86400e3);
+    const r = await hc.rpc("record_meeting", {
+      p_title: "E2E Sprint review", p_description: "", p_starts: start.toISOString(), p_ends: new Date(start.getTime() + 1800e3).toISOString(),
+      p_departments: [dept("technology").id], p_users: [], p_google_event_id: null, p_meet_link: "https://meet.google.com/e2e-test", p_calendar_link: null,
+    });
+    if (r.error) throw r.error;
+  }
+
+  console.log("\nPhase 2: team member");
+  pg = M.page;
+  await check("Member: no Overview or KPIs (redirected), KPI URL is 404", async () => {
+    await pg.goto(`${BASE}/overview`);
+    assert(pg.url().includes("/my-day"), `overview -> ${pg.url()}`);
+    await pg.goto(`${BASE}/kpis`);
+    assert(pg.url().includes("/my-day"), `kpis -> ${pg.url()}`);
+    const { data } = await admin.from("kpis").select("id").eq("name", "E2E Tasks shipped").single();
+    const res = await pg.goto(`${BASE}/kpis/${data.id}`);
+    assert(res.status() === 404, `status ${res.status()}`);
+  }, pg);
+  await check("Member: own weekly target shows a count without any score", async () => {
+    await pg.goto(`${BASE}/my-day`);
+    const card = pg.locator("div.rounded-xl", { hasText: "This week's targets" }).first();
+    await card.locator("li", { hasText: "E2E Demos given" }).first().waitFor();
+    await card.getByText("of 5").first().waitFor();
+    const text = await card.innerText();
+    assert(!/%|on track|at risk|off track/i.test(text), `score shown: ${text}`);
+  }, pg);
+  await check("Member: logs activity and the count goes up", async () => {
+    await pg.fill("#la-qty", "2");
+    await pg.click('button:has-text("Log")');
+    await expectStatus(pg, "Logged.");
+    await pg.reload();
+    const card = pg.locator("div.rounded-xl", { hasText: "This week's targets" }).first();
+    const line = card.locator("li", { hasText: "E2E Demos given" }).first();
+    assert((await line.innerText()).includes("2"), await line.innerText());
+  }, pg);
+  await shot(pg, "24-member-my-day-targets");
+  await check("Member: sees the meeting invite with a Join link and notification", async () => {
+    await pg.goto(`${BASE}/meetings`);
+    await pg.getByText("E2E Sprint review").first().waitFor();
+    await pg.getByRole("link", { name: "Join" }).first().waitFor();
+    assert(await pg.getByText("Schedule a meeting").count() === 0, "member can schedule");
+    await pg.goto(`${BASE}/notifications`);
+    await pg.getByText("Meeting: E2E Sprint review").first().waitFor();
+  }, pg);
+  await shot(pg, "25-member-meetings");
+  pg = K.page;
+  await check("Marketing member does not see the Technology meeting", async () => {
+    await pg.goto(`${BASE}/meetings`);
+    await pg.getByText("No upcoming meetings").waitFor();
+  }, pg);
+
   // ---------------------------------------------------------------- database rules on the real project
   console.log("\nDatabase rules (direct API calls, bypassing the UI)");
   const sb = {};
@@ -404,9 +591,41 @@ try {
     const { data } = await sb.dev2.from("notifications").select("user_id");
     assert(data.every((n) => n.user_id === users.dev2.id), "foreign notifications");
   });
+
+  await check("API: team member cannot read KPIs, KPI values or series", async () => {
+    const a = await sb.dev1.from("kpis").select("id");
+    const b = await sb.dev1.from("kpi_values").select("id");
+    const c = await sb.dev1.rpc("kpi_series", {});
+    assert(!a.data?.length && !b.data?.length && !c.data?.length, "got KPI data");
+  });
+  await check("API: Finance (not head) cannot read KPIs", async () => {
+    const a = await sb.finance.from("kpis").select("id");
+    assert(!a.data?.length, "got KPIs");
+  });
+  await check("API: nobody signed in can read calendar tokens", async () => {
+    const a = await sb.techhead.from("google_connections").select("*");
+    const b = await sb.techhead.rpc("google_refresh_token", { p_user: users.techhead.id });
+    assert((a.error || !a.data?.length) && b.error, "token readable");
+  });
+  await check("API: member cannot schedule; head cannot invite another whole department", async () => {
+    const a = await sb.dev1.rpc("resolve_invitees", { p_departments: [], p_users: [users.dev2.id] });
+    const b = await sb.mkthead.rpc("resolve_invitees", { p_departments: [dept("technology").id], p_users: [] });
+    assert(a.error && b.error, "allowed");
+  });
+  await check("API: member cannot set targets or log for someone else", async () => {
+    const { data: m } = await admin.from("target_metrics").select("id").eq("label", "E2E Demos given").single();
+    const a = await sb.dev1.from("weekly_targets").insert({ user_id: users.dev1.id, metric_id: m.id, week_start: "2026-12-07", target: 99 });
+    const b = await sb.dev1.from("activity_logs").insert({ user_id: users.dev2.id, metric_id: m.id });
+    assert(a.error && b.error, "allowed");
+  });
   await check("API: project progress is effort-weighted", async () => {
     const { data } = await sb.dev1.rpc("project_progress");
     assert(data.length === 1, `sees ${data.length} projects`);
+  });
+  await check("No errors in any browser console during the run", async () => {
+    // Expected: the deliberate Google refusal test logs nothing to the console; anything else is a bug.
+    const real = browserErrors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(e));
+    assert(real.length === 0, real.slice(0, 3).join(" | "));
   });
 } finally {
   await browser.close();

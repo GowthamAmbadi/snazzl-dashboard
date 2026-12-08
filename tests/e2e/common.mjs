@@ -53,6 +53,11 @@ export async function cleanup({ auditFrom } = {}) {
       await must(admin.from("projects").delete().in("id", prjIds));
     }
     out.tasks = taskIds.length; out.projects = prjIds.length;
+    // Phase 2 rows created by test accounts (meetings, invitees, activity cascade with the user).
+    await must(admin.from("kpi_values").delete().in("recorded_by", ids));
+    await must(admin.from("kpis").delete().in("created_by", ids));
+    await must(admin.from("weekly_targets").delete().in("set_by", ids));
+    await must(admin.from("target_metrics").delete().in("created_by", ids));
     for (const id of ids) {
       const r = await admin.auth.admin.deleteUser(id);
       if (r.error) throw r.error;

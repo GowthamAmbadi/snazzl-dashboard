@@ -44,7 +44,7 @@ export function DevLoginForm({ next }: { next?: string }) {
       email: String(f.get("email")), password: String(f.get("password")),
     });
     if (error) return setError(error.message);
-    router.replace(next && next.startsWith("/") ? next : "/my-day");
+    router.replace(next && next.startsWith("/") ? next : "/");
     router.refresh();
   }
   return (

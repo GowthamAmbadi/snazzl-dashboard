@@ -5,7 +5,7 @@ export async function GET(request: NextRequest) {
   const url = request.nextUrl;
   const code = url.searchParams.get("code");
   const next = url.searchParams.get("next");
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/my-day";
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
 
   // Errors from Supabase (e.g. the invite-only hook refusing the account).
   const err = url.searchParams.get("error_description") ?? url.searchParams.get("error");
