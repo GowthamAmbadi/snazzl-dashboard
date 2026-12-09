@@ -10,6 +10,7 @@ import { isBrManager } from "@/lib/br-data";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { requireViewer } from "@/lib/viewer";
+import { MyWorkTabs } from "@/components/shell/my-work-tabs";
 
 export const metadata = { title: "Catalogues" };
 
@@ -24,6 +25,7 @@ export default async function CataloguesPage() {
   return (
     <>
       <PageHeader title="Catalogues" description="Partners onboarded by Business Relations. When you have updated a partner's catalogue, mark it so BR can finish onboarding." />
+      <MyWorkTabs v={v} active="/br/catalogues" />
       <Card className="overflow-hidden">
         {rows.length ? (
           <table className="w-full text-sm">

@@ -54,3 +54,6 @@ client_secret*.json
 
 # end-to-end test build output
 /.next-e2e/
+
+# design samples (not part of the app)
+/Snazzl Dashboard Sample*.html

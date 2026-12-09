@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Disclosure } from "@/components/ui/disclosure";
+import { SlideOver } from "@/components/ui/slide-over";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { KpiDefinition } from "@/components/kpis/definition";
@@ -39,7 +39,12 @@ export default async function KpiPage({ params }: { params: Promise<{ id: string
         breadcrumb={<Link href={`/kpis${dept ? `?dept=${dept.slug}` : ""}`} className="hover:text-slate-800">KPIs{dept ? ` · ${dept.name}` : ""}</Link>}
         title={<span className="flex flex-wrap items-center gap-2">{k.name}<KpiStatusBadge status={k.status} />{!k.active && <span className="text-sm font-normal text-slate-400">(archived)</span>}</span>}
         description={[k.scope === "person" && k.owner_id ? `Measures ${lk.peopleName[k.owner_id]}` : k.owner_id ? `Owner: ${lk.peopleName[k.owner_id]}` : "", PERIOD_LABEL[k.period], SOURCE_LABEL[k.source]].filter(Boolean).join(" · ")}
-        actions={<ArchiveKpiButton id={k.id} active={k.active} />}
+        actions={<>
+          <ArchiveKpiButton id={k.id} active={k.active} />
+          <SlideOver label="Edit KPI" variant="secondary" size="lg" title="Edit KPI" description="The definition is shown next to the KPI everywhere.">
+            <KpiForm kpi={k} departments={[{ id: k.department_id, name: dept?.name ?? "" }]} peopleByDept={lk.peopleByDept} />
+          </SlideOver>
+        </>}
       />
 
       <Card className="mb-6"><CardBody><KpiDefinition kpi={k} /></CardBody></Card>
@@ -82,11 +87,6 @@ export default async function KpiPage({ params }: { params: Promise<{ id: string
           ) : (
             <Card><CardBody><p className="text-sm text-slate-600">This KPI is calculated automatically from tasks, so there is nothing to enter.</p></CardBody></Card>
           )}
-          <Disclosure className="rounded-xl border border-slate-200 bg-white" summary="Edit KPI">
-            <div className="border-t border-slate-100 px-5 py-4">
-              <KpiForm kpi={k} departments={[{ id: k.department_id, name: dept?.name ?? "" }]} peopleByDept={lk.peopleByDept} />
-            </div>
-          </Disclosure>
         </div>
       </div>
     </>

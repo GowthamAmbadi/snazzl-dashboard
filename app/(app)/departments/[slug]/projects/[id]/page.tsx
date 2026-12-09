@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ListChecks } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
-import { Disclosure } from "@/components/ui/disclosure";
+import { SlideOver } from "@/components/ui/slide-over";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -47,6 +47,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
         breadcrumb={<Link href={`/departments/${dept.slug}`} className="hover:text-slate-800">{dept.name}</Link>}
         title={project.name}
         description={project.description || undefined}
+        actions={<SlideOver label="Quick add tasks" variant="secondary" size="lg" title="Quick add several tasks" description={project.name}>
+          <BulkTaskForm departmentId={dept.id} people={lk.peopleByDept[dept.id] ?? []} projects={lk.projectsByDept[dept.id] ?? []} usesProjects defaultProjectId={project.id} />
+        </SlideOver>}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Progress" value={`${Math.round(pr?.progress ?? 0)}%`} hint="Weighted by effort" />
@@ -64,11 +67,6 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
               <EmptyState icon={ListChecks} title="No tasks in this project yet" description="Assign the first one on the right, or quick-add several below." />
             )}
           </Card>
-          <Disclosure className="rounded-xl border border-slate-200 bg-white" summaryClassName="cursor-pointer px-5 py-3 text-sm font-medium text-slate-700" summary="Quick add several tasks">
-            <div className="border-t border-slate-100 px-5 py-4">
-              <BulkTaskForm departmentId={dept.id} people={lk.peopleByDept[dept.id] ?? []} projects={lk.projectsByDept[dept.id] ?? []} usesProjects defaultProjectId={project.id} />
-            </div>
-          </Disclosure>
         </div>
         <div className="space-y-6">
           <Card>

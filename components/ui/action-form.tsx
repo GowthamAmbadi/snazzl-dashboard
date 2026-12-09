@@ -3,6 +3,8 @@ import { createContext, startTransition, useActionState, useContext, useEffect, 
 import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/lib/actions";
 import { buttonClass } from "./button";
+import { useCloseSlideOver } from "./slide-over";
+import { useToast } from "./toast";
 import { cn } from "./cn";
 
 type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
@@ -32,14 +34,21 @@ export function ActionForm({
   // looped: onSuccess -> parent setState -> new onSuccess -> effect -> onSuccess ...).
   const onSuccessRef = useRef(onSuccess);
   const handled = useRef<ActionState>(null);
+  const toast = useToast();
+  const closePanel = useCloseSlideOver();
+  const sideRef = useRef({ toast, closePanel });
   useEffect(() => {
     onSuccessRef.current = onSuccess;
+    sideRef.current = { toast, closePanel };
   });
   useEffect(() => {
     if (!state?.ok || handled.current === state) return;
     handled.current = state;
     if (resetOnSuccess) ref.current?.reset();
     onSuccessRef.current?.();
+    // Success: confirm with a toast (it survives the page refreshing) and close any slide-over.
+    if (state.message) sideRef.current.toast?.(state.message);
+    sideRef.current.closePanel?.();
   }, [state, resetOnSuccess]);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -55,7 +64,7 @@ export function ActionForm({
         {state?.error && (
           <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{state.error}</p>
         )}
-        {state?.ok && state.message && (
+        {state?.ok && state.message && !toast && (
           <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{state.message}</p>
         )}
       </form>
@@ -69,7 +78,7 @@ export function SubmitButton({
   children: React.ReactNode;
   pendingText?: string;
   variant?: "primary" | "secondary" | "ghost" | "danger";
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   className?: string;
 }) {
   const fromForm = useFormStatus().pending;

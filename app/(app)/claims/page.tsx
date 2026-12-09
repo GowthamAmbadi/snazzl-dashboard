@@ -1,6 +1,8 @@
 import { Receipt } from "lucide-react";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Disclosure } from "@/components/ui/disclosure";
+import { Card, CardHeader } from "@/components/ui/card";
+import { SlideOver } from "@/components/ui/slide-over";
+import { MyWorkTabs } from "@/components/shell/my-work-tabs";
+import { isTeamMember } from "@/lib/nav";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { ClaimForm } from "@/components/money/claim-form";
@@ -36,9 +38,15 @@ export default async function ClaimsPage() {
 
   return (
     <>
-      <PageHeader title={v.isSuperAdmin || v.isFinance || v.headOf.length ? "My claims" : "Claims"}
-        description="Submit expenses you paid for and track them: Submitted → Approved → Paid. Snazzl records payments; it doesn't move money." />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <PageHeader title={isTeamMember(v) ? "My work" : "My claims"}
+        description="Expenses you paid for: Submitted → Approved → Paid. Snazzl records payments; it doesn't move money."
+        actions={depts.length ? (
+          <SlideOver label="Submit claim" size="lg" title="Submit a claim" description="Your head approves it; Finance marks it paid.">
+            <ClaimForm departments={depts} categories={categories} projectsByDept={projectsByDept} today={today} />
+          </SlideOver>
+        ) : undefined} />
+      <MyWorkTabs v={v} active="/claims" />
+      <div>
         <Card className="min-w-0">
           <CardHeader title={`Your claims (${claims.length})`}
             description={open.length ? `${formatINR(open.reduce((s, c) => s + Number(c.amount), 0))} waiting to be paid` : undefined} />
@@ -61,24 +69,15 @@ export default async function ClaimsPage() {
                     <p className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">Rejected: {c.rejection_reason}</p>
                   )}
                   {(c.status === "submitted" || c.status === "rejected") && (
-                    <Disclosure className="mt-2" summaryClassName="cursor-pointer text-xs font-medium text-accent-700"
-                      summary={c.status === "rejected" ? "Fix and resubmit" : "Edit"}>
-                      <div className="mt-3 rounded-lg bg-slate-50 p-4">
-                        <ClaimForm expense={c} resubmit={c.status === "rejected"} departments={depts} categories={categories} projectsByDept={projectsByDept} today={today} />
-                      </div>
-                    </Disclosure>
+                    <div className="mt-1.5"><SlideOver label={c.status === "rejected" ? "Fix and resubmit" : "Edit"} variant="ghost" size="sm"
+                      triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={c.status === "rejected" ? "Fix and resubmit" : "Edit claim"}>
+                      <ClaimForm expense={c} resubmit={c.status === "rejected"} departments={depts} categories={categories} projectsByDept={projectsByDept} today={today} />
+                    </SlideOver></div>
                   )}
                 </li>
               ))}
             </ul>
-          ) : <EmptyState icon={Receipt} title="No claims yet" description="Paid for something for work? Submit it on the right with a photo of the receipt." />}
-        </Card>
-        <Card className="h-fit">
-          <CardHeader title="Submit a claim" description="Your head approves it; Finance marks it paid." />
-          <CardBody>
-            {depts.length ? <ClaimForm departments={depts} categories={categories} projectsByDept={projectsByDept} today={today} />
-              : <p className="text-sm text-slate-500">You&apos;re not in a department yet, so you can&apos;t file claims.</p>}
-          </CardBody>
+          ) : <EmptyState icon={Receipt} title="No claims yet" description={depts.length ? "Paid for something for work? Submit it with the button above, with a photo of the receipt." : "You're not in a department yet, so you can't file claims."} />}
         </Card>
       </div>
     </>

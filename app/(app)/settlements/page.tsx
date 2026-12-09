@@ -2,25 +2,25 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, Lock, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { cn } from "@/components/ui/cn";
-import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { PillTabs } from "@/components/ui/pill-tabs";
+import { SlideOver } from "@/components/ui/slide-over";
 import { StatCard } from "@/components/ui/stat-card";
 import { DecideButtons, MarkPaidButton } from "@/components/money/expense-actions";
 import { ExpenseStatusBadge } from "@/components/money/expense-status";
 import { PastPaymentsForm } from "@/components/money/past-payments-form";
 import { CategoryRow, ClosePeriodButton, NewCategoryForm, ReopenPeriodButton } from "@/components/money/settlement-forms";
-import { addDays, formatDate, formatINR, todayIST } from "@/lib/format";
-import { isSpent, periodRange, sumBy, type Category, type Expense, type Period } from "@/lib/money";
+import { addDays, formatDate, formatINR, todayIST, weekStart } from "@/lib/format";
+import { addMonths, isSpent, monthEnd, monthStart, periodRange, sumBy, type Category, type Expense, type Period } from "@/lib/money";
 import { getMembers, getPeople, getProjects } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { displayName, isHead, requireViewer } from "@/lib/viewer";
 
 export const metadata = { title: "Settlements" };
 
-const STATUSES = ["submitted", "approved", "paid", "rejected"] as const;
 
 export default async function SettlementsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -37,13 +37,15 @@ export default async function SettlementsPage({ searchParams }: { searchParams: 
   const supabase = await createClient();
   let q = supabase.from("expenses").select("*").gte("expense_date", start).lte("expense_date", end).order("expense_date", { ascending: false });
   if (dept) q = q.eq("department_id", dept.id);
-  const [{ data: rows }, { data: cats }, { data: periods }, people, members, projects, { data: awaiting }] = await Promise.all([
+  const [{ data: rows }, { data: cats }, { data: periods }, people, members, projects, { data: awaiting }, { data: recent }] = await Promise.all([
     q.limit(2000),
     supabase.from("expense_categories").select("*").order("sort_order"),
     supabase.from("settlement_periods").select("*").order("start_date", { ascending: false }).limit(24),
     getPeople(supabase), getMembers(supabase), getProjects(supabase),
     // Everything still waiting, whatever its date, so nothing gets lost between periods.
     supabase.from("expenses").select("id, status, amount").in("status", ["submitted", "approved"]),
+    supabase.from("expenses").select("amount, status, expense_date, department_id").in("status", ["approved", "paid"])
+      .gte("expense_date", addMonths(monthStart(today), -3)).lte("expense_date", today),
   ]);
   const all = ((rows ?? []) as Expense[]).map((e) => ({ ...e, amount: Number(e.amount) }));
   const list = all.filter((e) => (!sp.status || e.status === sp.status) && (!sp.cat || e.category_id === sp.cat));
@@ -70,92 +72,94 @@ export default async function SettlementsPage({ searchParams }: { searchParams: 
     (v.headOf.includes(e.department_id) && !members.some((m) => m.user_id === e.submitted_by && m.department_id === e.department_id && m.is_head)));
   const deptOpts = v.departments.map((d) => ({ id: d.id, name: d.name }));
 
+  // History: the last four weeks and three months, with their totals and whether they are closed.
+  const hist = ((recent ?? []) as Pick<Expense, "amount" | "expense_date" | "department_id">[]).filter((e) => !dept || e.department_id === dept.id);
+  const total = (a: string, b: string) => hist.filter((e) => e.expense_date >= a && e.expense_date <= b).reduce((s2, e) => s2 + Number(e.amount), 0);
+  const isClosed = (a: string, b: string) => ((periods ?? []) as Period[]).some((p) => p.start_date <= a && p.end_date >= b);
+  const thisMonday = weekStart(today);
+  const history = [
+    ...[0, 1, 2, 3].map((i) => { const a = addDays(thisMonday, -7 * i); const b = addDays(a, 6); return { key: `w${a}`, label: `${i === 0 ? "This week" : "Week"} (${formatDate(a, { short: true })} to ${formatDate(b, { short: true })})`, a, b, href: href({ kind: "week", date: a }) }; }),
+    ...[1, 2, 3].map((i) => { const a = addMonths(monthStart(today), -i); const b = monthEnd(a); return { key: `m${a}`, label: `${new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(a + "T00:00:00Z"))} (month)`, a, b, href: href({ kind: "month", date: a }) }; }),
+  ];
+  const periodWord = kind === "week" ? "week" : "month";
+  const statusTabs = [{ v: undefined, l: "All" }, { v: "submitted", l: "Submitted" }, { v: "approved", l: "Approved" }, { v: "paid", l: "Paid" }, { v: "rejected", l: "Rejected" }];
+
   return (
     <>
-      <PageHeader title="Settlements" description="Every cost, its approval and payment. Snazzl records payments; it doesn't move money."
-        actions={moneyMgr ? (
-          <a href={`/api/export/settlements?start=${start}&end=${end}${dept ? `&dept=${dept.id}` : ""}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-            <Download className="h-4 w-4" />Export CSV
-          </a>) : undefined} />
+      <PageHeader title="Settlements"
+        description={<>{label}{closed ? <> · <Lock className="inline h-3 w-3" /> Closed {formatDate(closed.closed_at.slice(0, 10))}</> : ""} · Snazzl records payments; it doesn&apos;t move money</>}
+        actions={<>
+          <PillTabs size="sm" className="pb-0" active={href({})} tabs={[{ href: href({ kind: "week" }), label: "Weekly" }, { href: href({ kind: "month" }), label: "Monthly" }]} />
+          {moneyMgr && <a href={`/api/export/settlements?start=${start}&end=${end}${dept ? `&dept=${dept.id}` : ""}`} className={buttonClass("secondary", "lg")}><Download className="h-4 w-4" />Export CSV</a>}
+          {v.isFinance && !closed && end < today && <ClosePeriodButton kind={kind} start={start} label={periodWord} />}
+          {v.isSuperAdmin && closed && <ReopenPeriodButton id={closed.id} />}
+        </>} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
-          {(["week", "month"] as const).map((k) => (
-            <Link key={k} href={href({ kind: k })} className={cn("rounded-md px-3 py-1 text-sm", kind === k ? "bg-white font-medium text-slate-900 shadow-sm" : "text-slate-500")}>{k === "week" ? "Weekly" : "Monthly"}</Link>
-          ))}
-        </div>
-        <Link href={href({ date: step(-1) })} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50" aria-label="Previous"><ChevronLeft className="h-4 w-4" /></Link>
-        <span className="min-w-44 text-center text-sm font-medium text-slate-800">{label}</span>
-        <Link href={href({ date: step(1) })} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50" aria-label="Next"><ChevronRight className="h-4 w-4" /></Link>
-        {closed && <Badge tone="slate"><Lock className="h-3 w-3" />Closed {formatDate(closed.closed_at.slice(0, 10))}</Badge>}
-        <div className="ml-auto flex items-center gap-2">
-          {v.isFinance && !closed && end < today && <ClosePeriodButton kind={kind} start={start} label={kind === "week" ? "week" : "month"} />}
-          {v.isSuperAdmin && closed && <ReopenPeriodButton id={closed.id} />}
-        </div>
-      </div>
-
-      <form className="mb-5 flex flex-wrap gap-2" action="/settlements">
-        <input type="hidden" name="kind" value={kind} /><input type="hidden" name="date" value={anchor} />
-        {scope.length > 1 && (
-          <select key={dept?.slug ?? "all"} name="dept" defaultValue={dept?.slug ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Department">
-            <option value="">All departments</option>{scope.map((d) => <option key={d.id} value={d.slug}>{d.name}</option>)}
+        <Link href={href({ date: step(-1) })} className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50" aria-label="Previous"><ChevronLeft className="h-4 w-4" /></Link>
+        <span className="min-w-44 text-center text-sm font-medium">{label}</span>
+        <Link href={href({ date: step(1) })} className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50" aria-label="Next"><ChevronRight className="h-4 w-4" /></Link>
+        <form className="ml-auto flex flex-wrap gap-2" action="/settlements">
+          <input type="hidden" name="kind" value={kind} /><input type="hidden" name="date" value={anchor} />
+          {sp.status && <input type="hidden" name="status" value={sp.status} />}
+          {scope.length > 1 && (
+            <select key={`dept-${dept?.slug ?? "all"}`} name="dept" defaultValue={dept?.slug ?? ""} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Department">
+              <option value="">All departments</option>{scope.map((d) => <option key={d.id} value={d.slug}>{d.name}</option>)}
+            </select>
+          )}
+          <select key={`cat-${sp.cat ?? "all"}`} name="cat" defaultValue={sp.cat ?? ""} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Category">
+            <option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-        )}
-        <select key={sp.status ?? "any"} name="status" defaultValue={sp.status ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Status">
-          <option value="">Any status</option>{STATUSES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-        </select>
-        <select key={sp.cat ?? "all"} name="cat" defaultValue={sp.cat ?? ""} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm" aria-label="Category">
-          <option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <button className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 hover:bg-slate-50">Filter</button>
-      </form>
-
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={`Spent in ${kind === "week" ? "this week" : "this month"}`} value={formatINR(spent.reduce((s, e) => s + e.amount, 0))} hint="Approved + paid" />
-        <StatCard label="Paid" value={formatINR(all.filter((e) => e.status === "paid").reduce((s, e) => s + e.amount, 0))} />
-        <StatCard label="Waiting for approval" value={waiting.filter((w) => w.status === "submitted").length} hint="All dates" href={href({ status: "submitted" })} />
-        <StatCard label="Approved, not paid" value={formatINR(waiting.filter((w) => w.status === "approved").reduce((s, w) => s + Number(w.amount), 0))} hint="All dates" href={href({ status: "approved" })} />
+          <button className={buttonClass("secondary", "md", "h-9")}>Filter</button>
+        </form>
       </div>
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader title="By department" description="Approved + paid" />
-          <Totals rows={[...byDept.entries()].map(([id, amt]) => ({ name: deptName.get(id) ?? "?", amount: amt }))} />
-        </Card>
-        <Card>
-          <CardHeader title="By category" description="Approved + paid" />
-          <Totals rows={[...byCat.entries()].map(([id, amt]) => ({ name: catName.get(id) ?? "?", amount: amt }))} />
-        </Card>
+      <div className="mb-[18px] grid grid-cols-1 gap-[18px] sm:grid-cols-3">
+        <StatCard label={`${kind === "week" ? "Week" : "Month"} total`} value={formatINR(spent.reduce((s2, e) => s2 + e.amount, 0))} hint={`${spent.length} entr${spent.length === 1 ? "y" : "ies"} approved or paid`} />
+        <StatCard label="Approved, to pay" value={formatINR(waiting.filter((w) => w.status === "approved").reduce((s2, w) => s2 + Number(w.amount), 0))} hint={`${waiting.filter((w) => w.status === "approved").length} entries · all dates`} href={href({ status: "approved" })} />
+        <StatCard label="Awaiting approval" value={formatINR(waiting.filter((w) => w.status === "submitted").reduce((s2, w) => s2 + Number(w.amount), 0))} hint={`${waiting.filter((w) => w.status === "submitted").length} entries · all dates`} href={href({ status: "submitted" })} />
       </div>
 
-      <Card className="mb-6 min-w-0">
-        <CardHeader title={`Records (${list.length})`} description={sp.status || sp.cat ? "Filtered" : undefined} />
+      <Card className="mb-[18px] min-w-0">
+        <CardHeader title={`Expenses this ${periodWord}`} description={`${list.length} record${list.length === 1 ? "" : "s"}`}
+          action={moneyMgr ? (
+            <div className="flex gap-2">
+              <SlideOver label="Categories" variant="ghost" size="sm" title="Expense categories" description="Salary categories are visible only to Finance and the Super Admin.">
+                <div className="space-y-2">
+                  {categories.map((c) => <div key={c.id} className="flex items-center gap-2">{c.is_salary && <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Restricted" />}<div className="flex-1"><CategoryRow cat={c} /></div></div>)}
+                  <div className="border-t border-slate-100 pt-3"><NewCategoryForm /></div>
+                </div>
+              </SlideOver>
+              <SlideOver label="Enter past payments" variant="secondary" size="sm" title="Enter past payments" description="Payments already made (from notebooks), recorded directly as Paid. Enter adds a row.">
+                <PastPaymentsForm departments={deptOpts} categories={categories.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }))} today={today} />
+              </SlideOver>
+            </div>
+          ) : undefined} />
+        <PillTabs size="sm" className="mb-2 px-5" active={href({})} tabs={statusTabs.map((t) => ({ href: href({ status: t.v }), label: t.l }))} />
         {list.length ? (
-          <div className="scroll-thin overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead><tr className="border-b border-slate-100 text-left text-xs text-slate-500">
-                <th className="px-5 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Paid to</th><th className="px-3 py-2 font-medium">Department · category</th>
-                <th className="px-3 py-2 font-medium">Submitted by</th><th className="px-3 py-2 text-right font-medium">Amount</th><th className="px-3 py-2 font-medium">Status</th><th className="px-5 py-2 font-medium">Action</th>
-              </tr></thead>
-              <tbody className="divide-y divide-slate-50">
+          <div className="scroll-thin overflow-x-auto px-5 pb-4">
+            <table className="data-table w-full min-w-[920px]">
+              <thead><tr><th>Date</th><th>Payee</th><th>Category</th><th>Department</th><th>Submitted by</th><th>Amount</th><th>Status</th><th /></tr></thead>
+              <tbody>
                 {list.map((e) => (
                   <tr key={e.id} className="align-top">
-                    <td className="whitespace-nowrap px-5 py-2.5 text-slate-600">{formatDate(e.expense_date, { short: true })}</td>
-                    <td className="px-3 py-2.5">
-                      <p className="text-slate-900">{e.payee}</p>
-                      {e.note && <p className="text-xs text-slate-500">{e.note}</p>}
+                    <td className="whitespace-nowrap text-slate-600">{formatDate(e.expense_date, { short: true })}</td>
+                    <td>
+                      <span className="block">{e.payee}</span>
+                      {e.note && <span className="block text-xs text-slate-500">{e.note}</span>}
                       {e.receipt_path ? <a href={`/api/receipts/${e.id}`} target="_blank" rel="noopener noreferrer" className="text-xs text-accent-700 hover:underline">Receipt</a>
                         : !e.historical && <span className="text-xs text-slate-400">No receipt</span>}
                     </td>
-                    <td className="px-3 py-2.5 text-slate-600">{deptName.get(e.department_id)}{e.project_id ? ` · ${projName.get(e.project_id) ?? "project"}` : ""}<br /><span className="text-xs text-slate-500">{catName.get(e.category_id)}</span></td>
-                    <td className="px-3 py-2.5 text-slate-600">{e.historical ? <span className="text-xs text-slate-500">Past payment, entered by {displayName(people.byId.get(e.submitted_by))}</span> : displayName(people.byId.get(e.submitted_by))}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">{formatINR(e.amount)}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="text-slate-600">{catName.get(e.category_id)}</td>
+                    <td className="text-slate-600">{deptName.get(e.department_id)}{e.project_id ? <span className="block text-xs text-slate-500">{projName.get(e.project_id) ?? "project"}</span> : null}</td>
+                    <td className="text-slate-600">{e.historical ? <span className="text-xs">Past payment, entered by {displayName(people.byId.get(e.submitted_by))}</span> : displayName(people.byId.get(e.submitted_by))}</td>
+                    <td className="whitespace-nowrap font-medium tabular-nums">{formatINR(e.amount)}</td>
+                    <td>
                       <ExpenseStatusBadge status={e.status} />
-                      {e.status === "rejected" && e.rejection_reason && <p className="mt-1 max-w-48 text-xs text-red-700">{e.rejection_reason}</p>}
-                      {e.status === "paid" && e.payment_ref && <p className="mt-1 text-xs text-slate-500">Ref {e.payment_ref}</p>}
+                      {e.status === "rejected" && e.rejection_reason && <span className="mt-1 block max-w-48 text-xs text-red-700">{e.rejection_reason}</span>}
+                      {e.status === "paid" && e.payment_ref && <span className="mt-1 block text-xs text-slate-500">Ref {e.payment_ref}</span>}
                     </td>
-                    <td className="px-5 py-2.5">
+                    <td className="text-right">
                       {closed ? <span className="text-xs text-slate-400">Locked</span>
                         : canDecide(e) ? <DecideButtons id={e.id} />
                         : e.status === "approved" && v.isFinance ? <MarkPaidButton id={e.id} />
@@ -167,42 +171,35 @@ export default async function SettlementsPage({ searchParams }: { searchParams: 
               </tbody>
             </table>
           </div>
-        ) : <EmptyState icon={Wallet} compact title="No records in this period" description={moneyMgr ? "Enter past payments below, or wait for claims to come in." : "Claims from your team will appear here."} />}
+        ) : <EmptyState icon={Wallet} compact title={`No records this ${periodWord}`} description={moneyMgr ? "Enter past payments with the button above, or wait for claims to come in." : "Claims from your team will appear here."} />}
       </Card>
 
-      {moneyMgr && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <Disclosure className="h-fit rounded-xl border border-slate-200 bg-white" summaryClassName="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700" summary="+ Enter past payments (fast entry)">
-            <div className="border-t border-slate-100 px-5 py-4">
-              <p className="mb-3 text-xs text-slate-500">For payments already made (from notebooks). They are recorded directly as Paid. Enter adds a row.</p>
-              <PastPaymentsForm departments={deptOpts} categories={categories.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }))} today={today} />
-            </div>
-          </Disclosure>
-          <div className="space-y-6">
-            <Card>
-              <CardHeader title="Categories" description="Salary categories are visible only to Finance and the Super Admin." />
-              <CardBody className="space-y-2">
-                {categories.map((c) => <div key={c.id} className="flex items-center gap-2">{c.is_salary && <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Restricted" />}<div className="flex-1"><CategoryRow cat={c} /></div></div>)}
-                <div className="border-t border-slate-100 pt-3"><NewCategoryForm /></div>
-              </CardBody>
-            </Card>
-            {((periods ?? []) as Period[]).length > 0 && (
-              <Card>
-                <CardHeader title="Closed periods" />
-                <ul className="divide-y divide-slate-50">
-                  {((periods ?? []) as Period[]).map((p) => (
-                    <li key={p.id} className="flex items-center gap-2 px-5 py-2 text-sm">
-                      <Lock className="h-3.5 w-3.5 text-slate-400" />
-                      <span className="flex-1 text-slate-700">{p.kind === "week" ? "Week" : "Month"} {formatDate(p.start_date, { short: true })} – {formatDate(p.end_date)}</span>
-                      {v.isSuperAdmin && <ReopenPeriodButton id={p.id} />}
-                    </li>
-                  ))}
-                </ul>
-              </Card>
-            )}
-          </div>
-        </div>
-      )}
+      <div className="mb-[18px] grid gap-[18px] lg:grid-cols-2">
+        <Card><CardHeader title="By department" description="Approved + paid" /><Totals rows={[...byDept.entries()].map(([id, amt]) => ({ name: deptName.get(id) ?? "?", amount: amt }))} /></Card>
+        <Card><CardHeader title="By category" description="Approved + paid" /><Totals rows={[...byCat.entries()].map(([id, amt]) => ({ name: catName.get(id) ?? "?", amount: amt }))} /></Card>
+      </div>
+
+      <Card>
+        <CardHeader title="Weekly and monthly history" description="Approved + paid totals" />
+        <CardBody>
+          <table className="data-table w-full">
+            <thead><tr><th>Period</th><th>Total</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {history.map((h) => {
+                const c = ((periods ?? []) as Period[]).find((p) => p.start_date <= h.a && p.end_date >= h.b);
+                return (
+                  <tr key={h.key}>
+                    <td><Link href={h.href} className="hover:text-accent-700">{h.label}</Link></td>
+                    <td className="tabular-nums">{formatINR(total(h.a, h.b))}</td>
+                    <td>{isClosed(h.a, h.b) ? <Badge tone="accent"><Lock className="h-3 w-3" />Closed</Badge> : <Badge>Open</Badge>}</td>
+                    <td className="text-right">{v.isSuperAdmin && c ? <ReopenPeriodButton id={c.id} /> : null}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </CardBody>
+      </Card>
     </>
   );
 }
@@ -210,15 +207,15 @@ export default async function SettlementsPage({ searchParams }: { searchParams: 
 function Totals({ rows }: { rows: { name: string; amount: number }[] }) {
   const sorted = rows.sort((a, b) => b.amount - a.amount);
   const total = sorted.reduce((s, r) => s + r.amount, 0);
-  if (!sorted.length) return <p className="px-5 py-4 text-sm text-slate-500">Nothing spent in this period.</p>;
+  if (!sorted.length) return <p className="px-5 pb-5 text-sm text-slate-500">Nothing spent in this period.</p>;
   return (
-    <table className="w-full text-sm">
-      <tbody className="divide-y divide-slate-50">
-        {sorted.map((r) => (
-          <tr key={r.name}><td className="px-5 py-2 text-slate-700">{r.name}</td><td className="px-5 py-2 text-right tabular-nums text-slate-900">{formatINR(r.amount)}</td></tr>
-        ))}
-        <tr className="font-semibold"><td className="px-5 py-2 text-slate-900">Total</td><td className="px-5 py-2 text-right tabular-nums text-slate-900">{formatINR(total)}</td></tr>
-      </tbody>
-    </table>
+    <div className="px-5 pb-4">
+      <table className="data-table w-full">
+        <tbody>
+          {sorted.map((r) => <tr key={r.name}><td>{r.name}</td><td className="text-right tabular-nums">{formatINR(r.amount)}</td></tr>)}
+          <tr className="font-semibold"><td>Total</td><td className="text-right tabular-nums">{formatINR(total)}</td></tr>
+        </tbody>
+      </table>
+    </div>
   );
 }

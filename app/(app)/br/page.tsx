@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
+import { LinkButton } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import { KpiDefinition } from "@/components/kpis/definition";
 import { CategoryChart } from "@/components/money/charts";
@@ -29,7 +30,8 @@ export default async function BrOverviewPage() {
 
   return (
     <>
-      <PageHeader title="Business Relations" description="Brand acquisition at a glance." />
+      <PageHeader title="Business Relations" description="Department view · brand acquisition at a glance"
+        actions={<><LinkButton href="/br/expenses" variant="secondary" size="lg">Expenses</LinkButton><LinkButton href="/br/brands" size="lg">Add lead</LinkButton></>} />
       <BrTabs active="/br" manager />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label="Brands onboarded" value={onboardedCount} tone="success" href="/br/onboarded" />

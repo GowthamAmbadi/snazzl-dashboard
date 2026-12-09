@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { KeyRound } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/card";
-import { Disclosure } from "@/components/ui/disclosure";
+import { SlideOver } from "@/components/ui/slide-over";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { PartnerStatusBadge } from "@/components/br/badges";
@@ -15,7 +15,7 @@ import { displayName } from "@/lib/viewer";
 export const metadata = { title: "Partner credentials" };
 
 export default async function CredentialsPage() {
-  const { isManager, supabase, people } = await brContext();
+  const { v, isManager, supabase, people } = await brContext();
   const [{ data }, { data: brands }, log] = await Promise.all([
     supabase.from("partner_credentials").select("id, brand_id, contact_name, email, phone, map_link, status, has_password"),
     supabase.from("brands").select("id, name"),
@@ -30,7 +30,7 @@ export default async function CredentialsPage() {
       <PageHeader title={isManager ? "Business Relations" : "Partners"}
         description={isManager ? "Passwords are encrypted and hidden. Reveal one at a time; every view and change is logged. They are never exported."
           : "Partner details. Passwords are visible only to the Super Admin and the Business Relations head."} />
-      <BrTabs active="/br/credentials" manager={isManager} />
+      <BrTabs active="/br/credentials" manager={isManager} v={v} />
       <div className="mb-4 flex flex-wrap gap-3 text-xs text-slate-600">
         {PARTNER_STATUS.map((s) => <span key={s.value} className="inline-flex items-center gap-1.5"><PartnerStatusBadge status={s.value} />{s.hint}</span>)}
       </div>
@@ -49,9 +49,9 @@ export default async function CredentialsPage() {
                     <span>{isManager ? <PasswordReveal id={c.id} hasPassword={c.has_password} /> : <span className="text-xs text-slate-400">{c.has_password ? "Saved (hidden)" : "Not set"}</span>}</span>
                     <PartnerStatusBadge status={c.status} />
                   </div>
-                  <Disclosure className="mt-2" summaryClassName="cursor-pointer text-xs font-medium text-accent-700" summary="Edit">
-                    <div className="mt-3 rounded-lg bg-slate-50 p-4"><CredentialForm c={c} manager={isManager} /></div>
-                  </Disclosure>
+                  <div className="mt-1.5"><SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title="Edit partner">
+                    <CredentialForm c={c} manager={isManager} />
+                  </SlideOver></div>
                 </li>
               );
             })}

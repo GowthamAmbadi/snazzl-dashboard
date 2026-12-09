@@ -85,7 +85,12 @@ async function login(key, viewport = { width: 1366, height: 900 }) {
   await page.waitForLoadState("networkidle");
   return { ctx, page };
 }
-const openAllDetails = (page) => page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
+const openPanel = async (page, label) => {
+  await page.getByRole("button", { name: label, exact: true }).first().click();
+  const dlg = page.getByRole("dialog");
+  await dlg.waitFor();
+  return dlg;
+};
 const sidebarText = (page) => page.locator("aside").first().innerText();
 async function expectStatus(page, text) {
   await page.getByText(text).first().waitFor({ timeout: 15000 });
@@ -131,16 +136,14 @@ try {
 
   await check("Technology: create a project", async () => {
     await pg.goto(`${BASE}/departments/technology`);
-    await openAllDetails(pg);
-    await pg.fill("#np-name", "E2E Checkout revamp");
-    await pg.fill("#np-due", istDate(30));
+    await pg.fill('input[aria-label="Project name"]', "E2E Checkout revamp");
     await pg.click('button:has-text("Create project")');
     await expectStatus(pg, "Project created.");
-    await pg.getByText("E2E Checkout revamp").first().waitFor();
+    await pg.getByRole("link", { name: "E2E Checkout revamp" }).first().waitFor();
   }, pg);
   await check("Technology: project is required to assign a task", async () => {
     await pg.goto(`${BASE}/departments/technology`);
-    await openAllDetails(pg);
+    await openPanel(pg, "Assign task");
     const required = await pg.locator("#tf-project").getAttribute("required");
     assert(required !== null, "project select is not required");
     const options = await pg.locator("#tf-assignee option").allInnerTexts();
@@ -153,12 +156,12 @@ try {
     await pg.selectOption("#tf-assignee", { label: "Test Dev One" });
     await pg.fill("#tf-due", istDate(-2));
     await pg.selectOption("#tf-effort", "L");
-    await pg.click('button:has-text("Assign task")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Assign task" }).click();
     await expectStatus(pg, "Task added.");
   }, pg);
   await check("Technology: quick add two tasks", async () => {
     await pg.goto(`${BASE}/departments/technology`);
-    await openAllDetails(pg);
+    await openPanel(pg, "Quick add");
     const titles = pg.locator('input[aria-label="Title"]');
     const projects = pg.locator('select[aria-label="Project"]');
     const assignees = pg.locator('table select[aria-label="Assignee"]');
@@ -174,19 +177,19 @@ try {
   await shot(pg, "03-admin-technology");
   await check("Marketing: assign a task (no project needed)", async () => {
     await pg.goto(`${BASE}/departments/marketing`);
-    await openAllDetails(pg);
+    await openPanel(pg, "Assign task");
     assert(await pg.locator("#tf-project").count() === 0, "project field shown in Marketing");
     await pg.fill("#tf-title", "E2E Diwali creatives");
     await pg.selectOption("#tf-assignee", { label: "Test Mkt Member" });
     await pg.fill("#tf-due", istDate(3));
-    await pg.click('button:has-text("Assign task")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Assign task" }).click();
     await expectStatus(pg, "Task added.");
   }, pg);
   await check("Tasks: list shows all departments, board renders 5 columns", async () => {
     await pg.goto(`${BASE}/tasks`);
     await pg.getByText("E2E Diwali creatives").first().waitFor();
     await pg.getByText("E2E Build cart page").first().waitFor();
-    await pg.getByText("Workload per person").waitFor();
+    await pg.getByText("Workload", { exact: true }).waitFor();
     await pg.goto(`${BASE}/tasks?view=board`);
     for (const c of ["To do", "In progress", "In review", "Blocked", "Done"]) await pg.locator(`section[aria-label="${c}"]`).waitFor();
   }, pg);
@@ -224,7 +227,7 @@ try {
   pg = H.page;
   await check("Head sidebar: own department, no admin", async () => {
     const s = await sidebarText(pg);
-    assert(s.includes("Technology") && s.includes("Tasks"), "missing Technology/Tasks");
+    assert(s.includes("My department") && s.includes("Tasks"), "missing My department/Tasks");
     assert(!s.includes("People & access") && !s.includes("Departments\n"), "admin entries visible");
   }, pg);
   await check("Head is redirected away from admin pages", async () => {
@@ -242,8 +245,7 @@ try {
   }, pg);
   await check("Head creates a second project", async () => {
     await pg.goto(`${BASE}/departments/technology`);
-    await openAllDetails(pg);
-    await pg.fill("#np-name", "E2E Catalogue tool");
+    await pg.fill('input[aria-label="Project name"]', "E2E Catalogue tool");
     await pg.click('button:has-text("Create project")');
     await expectStatus(pg, "Project created.");
   }, pg);
@@ -260,10 +262,12 @@ try {
   console.log("\nTeam member (Dev One)");
   const M = await login("dev1");
   pg = M.page;
-  await check("Member sidebar: My day, My tasks, Projects only", async () => {
+  await check("Member: one 'My work' menu item with My day, My tasks, Projects, Meetings tabs", async () => {
     const s = await sidebarText(pg);
-    for (const t of ["My day", "My tasks", "Projects", "Meetings"]) assert(s.includes(t), `missing ${t}`);
-    for (const t of ["Departments", "People & access", "Activity log", "Overview", "KPIs"]) assert(!s.includes(t), `shows ${t}`);
+    assert(s.includes("My work"), "missing My work");
+    for (const t of ["Departments", "People & access", "Activity log", "Overview", "KPIs", "Budget"]) assert(!s.includes(t), `shows ${t}`);
+    await pg.goto(`${BASE}/my-day`);
+    for (const t of ["My day", "My tasks", "Projects", "Meetings", "Claims"]) await pg.getByRole("link", { name: t, exact: true }).first().waitFor();
   }, pg);
   await check("My day shows the overdue task and assignment notification", async () => {
     await pg.goto(`${BASE}/my-day`);
@@ -278,15 +282,18 @@ try {
     assert(await pg.getByText("E2E Diwali creatives").count() === 0, "sees Marketing task");
   }, pg);
   await check("Member adds own task (marked Added by me)", async () => {
+    await openPanel(pg, "Add my task");
     await pg.fill("#tf-title", "E2E Write unit tests");
     await pg.selectOption("#tf-project", { label: "E2E Checkout revamp" });
-    await pg.click('button:has-text("Add task")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Add task" }).click();
     await expectStatus(pg, "Task added.");
     await pg.goto(`${BASE}/tasks`);
     await pg.getByText("Added by me").first().waitFor();
   }, pg);
   await check("Member cannot add to a project they are not on", async () => {
+    await openPanel(pg, "Add my task");
     const opts = await pg.locator("#tf-project option").allInnerTexts();
+    await pg.keyboard.press("Escape");
     assert(!opts.some((o) => o.includes("E2E Catalogue tool")), "other project offered");
   }, pg);
   await check("Member marks a task blocked with a note", async () => {
@@ -322,7 +329,7 @@ try {
     const mp = await mctx.newPage();
     await mp.goto(`${BASE}/my-day`);
     await mp.click('button[aria-label="Open menu"]');
-    await mp.getByRole("dialog").getByText("My tasks").waitFor();
+    await mp.getByRole("dialog").getByText("My work").waitFor();
     await mp.screenshot({ path: join(SHOTS, "11-mobile-menu.png") });
     await mctx.close();
   }, pg);
@@ -344,7 +351,7 @@ try {
     await pg.goto(`${BASE}/tasks`);
     await pg.getByText("E2E Diwali creatives").first().waitFor();
     assert(await pg.getByText("E2E Build cart page").count() === 0, "sees Technology task");
-    assert(!(await sidebarText(pg)).includes("Projects"), "Projects shown");
+    assert(await pg.getByRole("link", { name: "Projects", exact: true }).count() === 0, "Projects shown");
   }, pg);
   const F = await login("finance");
   pg = F.page;
@@ -361,17 +368,17 @@ try {
   await check("Super Admin lands on Overview with all sections", async () => {
     await pg.goto(`${BASE}/`);
     await pg.waitForURL(/\/overview/);
-    for (const t of ["KPIs", "Department progress", "Upcoming meetings", "Overdue tasks", "Planned vs spent", "Pending settlements"]) await pg.getByText(t, { exact: false }).first().waitFor();
+    for (const t of ["KPIs on target", "Departments", "Upcoming meets", "Overdue tasks", "Budget: planned vs spent", "Settlements", "People performance"]) await pg.getByText(t, { exact: false }).first().waitFor();
     await pg.getByText("E2E Build cart page").first().waitFor();
   }, pg);
   await shot(pg, "20-admin-overview");
   await check("KPI cannot be saved without a definition (browser blocks empty fields)", async () => {
     await pg.goto(`${BASE}/kpis`);
-    await openAllDetails(pg);
+    await openPanel(pg, "Add KPI");
     await pg.selectOption("#kf-dept", { label: "Marketing" });
     await pg.fill("#kf-name", "E2E Qualified leads");
     await pg.fill("#kf-target", "40");
-    await pg.click('button:has-text("Add KPI")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Add KPI" }).click();
     const valid = await pg.locator("#kf-counted").evaluate((el) => el.checkValidity());
     assert(!valid, "empty definition accepted");
   }, pg);
@@ -380,7 +387,7 @@ try {
     await pg.fill("#kf-formula", "Count of leads moved to Qualified");
     await pg.fill("#kf-perioddef", "Calendar month, IST");
     await pg.fill("#kf-unit", "leads");
-    await pg.click('button:has-text("Add KPI")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Add KPI" }).click();
     await expectStatus(pg, "KPI added.");
     await pg.goto(`${BASE}/kpis`);
     await pg.getByText("E2E Qualified leads").first().waitFor();
@@ -388,7 +395,7 @@ try {
   }, pg);
   await check("Automatic KPI (tasks completed) prefills its definition", async () => {
     await pg.goto(`${BASE}/kpis`);
-    await openAllDetails(pg);
+    await openPanel(pg, "Add KPI");
     await pg.selectOption("#kf-dept", { label: "Technology" });
     await pg.fill("#kf-name", "E2E Tasks shipped");
     await pg.selectOption("#kf-source", "tasks_completed");
@@ -396,7 +403,7 @@ try {
     await pg.fill("#kf-target", "5");
     assert((await pg.inputValue("#kf-formula")).includes("completion date"), "formula not prefilled");
     await pg.fill("#kf-perioddef", "Monday to Sunday, IST");
-    await pg.click('button:has-text("Add KPI")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Add KPI" }).click();
     await expectStatus(pg, "KPI added.");
   }, pg);
   await check("Record an actual; KPI page shows status, chart and table", async () => {
@@ -442,8 +449,9 @@ try {
     const { data: t } = await admin.from("tasks").select("id").eq("title", "E2E Payment page").single();
     await admin.from("tasks").update({ status: "done" }).eq("id", t.id);
     await pg.goto(`${BASE}/kpis`);
-    const row = pg.locator("li", { hasText: "E2E Tasks shipped" });
-    await row.getByText(/^1 tasks?$/).first().waitFor();
+    const row = pg.locator("tr", { hasText: "E2E Tasks shipped" }).first();
+    await row.waitFor();
+    assert(/\b1 tasks?\b/.test(await row.innerText()), await row.innerText());
   }, pg);
   await check("Head's Overview shows only their department", async () => {
     await pg.goto(`${BASE}/overview`);
@@ -460,22 +468,22 @@ try {
   }
   await check("Head: only their own department can be invited whole", async () => {
     await pg.goto(`${BASE}/meetings`);
-    await pg.getByText("Invite whole departments").waitFor();
-    const labels = await pg.locator('input[name="department_ids"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    await pg.getByText("Who is invited?").waitFor();
+    const labels = await pg.locator("button[aria-pressed]").allInnerTexts();
     assert(labels.length === 1 && labels[0].startsWith("Technology"), `offered ${labels.join(", ")}`);
   }, pg);
   await check("Head: invitee list is shown before sending", async () => {
     await pg.fill("#sm-title", "E2E Sprint review");
-    await pg.locator('input[name="department_ids"]').first().check();
+    await pg.locator("button[aria-pressed]").first().click();
+    await pg.getByRole("button", { name: "Individuals", exact: true }).click();
     await pg.fill('input[aria-label="Search people"]', "Mkt Member");
-    await pg.locator("label", { hasText: "Test Mkt Member" }).locator("input").check();
-    await pg.click('button:has-text("Review invitees")');
-    await pg.getByText("3 people will be invited").waitFor();
+    await pg.getByLabel("Test Mkt Member").check();
+    await pg.getByText("3 people invited").waitFor();
     await pg.getByText(users.mktmember.email).waitFor();
   }, pg);
   await shot(pg, "23-head-meeting-preview");
   await check("Head: if Google refuses, a clear error shows and nothing is recorded", async () => {
-    await pg.click('button:has-text("Send invites with Meet link")');
+    await pg.click('button:has-text("Send invite with Meet link")');
     await pg.locator('[role="alert"]').first().waitFor({ timeout: 20000 });
     const { count } = await admin.from("meetings").select("id", { count: "exact", head: true }).eq("title", "E2E Sprint review");
     assert(count === 0, "meeting was recorded");
@@ -505,9 +513,10 @@ try {
   }, pg);
   await check("Member: own weekly target shows a count without any score", async () => {
     await pg.goto(`${BASE}/my-day`);
-    const card = pg.locator("div.rounded-xl", { hasText: "This week's targets" }).first();
-    await card.locator("li", { hasText: "E2E Demos given" }).first().waitFor();
-    await card.getByText("of 5").first().waitFor();
+    const card = pg.locator("div.rounded-xl", { hasText: "My targets this week" }).first();
+    const line = card.locator("tr", { hasText: "E2E Demos given" }).first();
+    await line.waitFor();
+    assert(/\b0\s+5\b/.test((await line.innerText()).replace(/\n/g, " ")), await line.innerText());
     const text = await card.innerText();
     assert(!/%|on track|at risk|off track/i.test(text), `score shown: ${text}`);
   }, pg);
@@ -516,16 +525,16 @@ try {
     await pg.click('button:has-text("Log")');
     await expectStatus(pg, "Logged.");
     await pg.reload();
-    const card = pg.locator("div.rounded-xl", { hasText: "This week's targets" }).first();
-    const line = card.locator("li", { hasText: "E2E Demos given" }).first();
-    assert((await line.innerText()).includes("2"), await line.innerText());
+    const card = pg.locator("div.rounded-xl", { hasText: "My targets this week" }).first();
+    const line = card.locator("tr", { hasText: "E2E Demos given" }).first();
+    assert(/\b2\s+5\b/.test((await line.innerText()).replace(/\s+/g, " ")), await line.innerText());
   }, pg);
   await shot(pg, "24-member-my-day-targets");
   await check("Member: sees the meeting invite with a Join link and notification", async () => {
     await pg.goto(`${BASE}/meetings`);
     await pg.getByText("E2E Sprint review").first().waitFor();
     await pg.getByRole("link", { name: "Join" }).first().waitFor();
-    assert(await pg.getByText("Schedule a meeting").count() === 0, "member can schedule");
+    assert(await pg.getByText("Schedule a meet").count() === 0, "member can schedule");
     await pg.goto(`${BASE}/notifications`);
     await pg.getByText("Meeting: E2E Sprint review").first().waitFor();
   }, pg);
@@ -548,7 +557,7 @@ try {
   pg = A.page;
   await check("Super Admin sets the Marketing budget for the month", async () => {
     await pg.goto(`${BASE}/budget?month=${tm}`);
-    await openAllDetails(pg);
+    await openPanel(pg, "Set budgets");
     await pg.fill('input[aria-label="Marketing budget"]', "1000");
     await pg.click('button:has-text("Save budgets")');
     await expectStatus(pg, "Budgets saved.");
@@ -558,17 +567,20 @@ try {
   pg = K.page; // Marketing member
   await check("Member submits a claim with a receipt", async () => {
     await pg.goto(`${BASE}/claims`);
+    await openPanel(pg, "Submit claim");
     await pg.fill("#cf-amount", "850");
     await pg.fill("#cf-date", tmDay);
     await pg.selectOption("#cf-cat", { label: "Travel" });
     await pg.fill("#cf-payee", "E2E Cab to client");
     await pg.setInputFiles("#cf-receipt", { name: "receipt.png", mimeType: "image/png", buffer: png });
-    await pg.click('button:has-text("Submit claim")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Submit claim" }).click();
     await expectStatus(pg, "Claim submitted for approval.");
     await pg.getByText("E2E Cab to client").first().waitFor();
   }, pg);
   await check("Member does not see the salary category", async () => {
+    await openPanel(pg, "Submit claim");
     const opts = await pg.locator("#cf-cat option").allInnerTexts();
+    await pg.keyboard.press("Escape");
     assert(!opts.some((o) => /salar/i.test(o)), "salary offered");
   }, pg);
   let cabId;
@@ -604,11 +616,12 @@ try {
   pg = M.page; // Dev One
   await check("Dev One submits a claim", async () => {
     await pg.goto(`${BASE}/claims`);
+    await openPanel(pg, "Submit claim");
     await pg.fill("#cf-amount", "1,200");
     await pg.fill("#cf-date", tmDay);
     await pg.selectOption("#cf-cat", { label: "Software and subscriptions" });
     await pg.fill("#cf-payee", "E2E Figma seat");
-    await pg.click('button:has-text("Submit claim")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Submit claim" }).click();
     await expectStatus(pg, "Claim submitted for approval.");
   }, pg);
   pg = H.page; // Tech head
@@ -622,11 +635,12 @@ try {
   }, pg);
   await check("Head's own claim cannot be approved by the head", async () => {
     await pg.goto(`${BASE}/claims`);
+    await openPanel(pg, "Submit claim");
     await pg.fill("#cf-amount", "300");
     await pg.fill("#cf-date", tmDay);
     await pg.selectOption("#cf-cat", { label: "Travel" });
     await pg.fill("#cf-payee", "E2E Head taxi");
-    await pg.click('button:has-text("Submit claim")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Submit claim" }).click();
     await expectStatus(pg, "Claim submitted for approval.");
     await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
     const row = pg.locator("tr", { hasText: "E2E Head taxi" });
@@ -637,9 +651,9 @@ try {
   await check("Submitter sees the reason, fixes and resubmits", async () => {
     await pg.goto(`${BASE}/claims`);
     await pg.getByText("Rejected: Use the team licence").waitFor();
-    await pg.getByText("Fix and resubmit").click();
-    await pg.locator("li", { hasText: "E2E Figma seat" }).locator("#cf-amount").fill("900");
-    await pg.click('button:has-text("Resubmit")');
+    await openPanel(pg, "Fix and resubmit");
+    await pg.getByRole("dialog").locator("#cf-amount").fill("900");
+    await pg.getByRole("dialog").getByRole("button", { name: "Resubmit" }).click();
     await expectStatus(pg, "Claim resubmitted.");
   }, pg);
   await shot(pg, "31-member-claims");
@@ -654,7 +668,7 @@ try {
     await row.getByText("Ref UTR-E2E-1").waitFor();
   }, pg);
   await check("Finance enters a past salary payment (fast entry)", async () => {
-    await openAllDetails(pg);
+    await openPanel(pg, "Enter past payments");
     const r0 = pg.locator("table").filter({ has: pg.locator('input[aria-label="Paid to"]') }).locator("tbody tr").first();
     await r0.locator('input[aria-label="Date"]').fill(tmDay);
     await r0.locator('select[aria-label="Department"]').selectOption({ label: "Technology" });
@@ -681,7 +695,7 @@ try {
   }, pg);
   await check("Budget page: department table, charts and drill-down", async () => {
     await pg.goto(`${BASE}/budget?month=${tm}`);
-    await pg.getByText("Department-wise").waitFor();
+    await pg.getByText("Department-wise budget").waitFor();
     await pg.getByText("Salaries are not included in your view").waitFor();
     pg = A.page;
     await pg.goto(`${BASE}/budget?month=${tm}`);
@@ -712,7 +726,8 @@ try {
   pg = A.page;
   await check("Overview shows money widgets", async () => {
     await pg.goto(`${BASE}/overview`);
-    await pg.getByText("Waiting for approval").first().waitFor();
+    await pg.getByText("Budget used").first().waitFor();
+    await pg.getByText("This week", { exact: true }).first().waitFor();
   }, pg);
 
   // ================================================================ PHASE 4
@@ -722,7 +737,7 @@ try {
   await check("BR head: workspace with all tabs; creates the shared lists", async () => {
     assert((await sidebarText(pg)).includes("Business Relations"), "no BR nav");
     await pg.goto(`${BASE}/br/team`);
-    for (const t of ["Overview", "Tasks", "Brand acquisition", "Onboarded brands", "Partner credentials", "Expenses", "Weekly targets", "Team"]) await pg.getByRole("link", { name: t, exact: true }).first().waitFor();
+    for (const t of ["Overview", "Tasks", "Brand acquisition", "Onboarded brands", "Partner access", "Expenses", "Weekly targets", "Team", "Meetings"]) await pg.getByRole("link", { name: t, exact: true }).first().waitFor();
     for (const name of ["E2E Ankith, Rohan", "E2E Aabhhieshek"]) {
       await pg.fill('input[aria-label="List name"]', name);
       await pg.click('button:has-text("Create list")');
@@ -744,15 +759,16 @@ try {
   const RO = await login("rohan");
   const AB = await login("aabh");
   pg = AN.page;
-  await check("Member: 'My brands' in the menu; adds a brand to the shared list", async () => {
-    assert((await sidebarText(pg)).includes("My brands"), "no My brands");
-    await pg.goto(`${BASE}/br/brands`);
-    await openAllDetails(pg);
+  await check("Member: 'My brands' tab in My work; adds a brand to the shared list", async () => {
+    await pg.goto(`${BASE}/my-day`);
+    await pg.getByRole("link", { name: "My brands", exact: true }).first().click();
+    await pg.waitForURL(/\/br\/brands/);
+    await openPanel(pg, "Add brand");
     await pg.fill("#bf-name", "E2E Kalki Fashion");
     await pg.fill("#bf-lead", "Meera");
     await pg.fill("#bf-phone", "98450 00000");
     await pg.fill("#bf-poc", "Ankith");
-    await pg.click('button:has-text("Add brand")');
+    await pg.getByRole("dialog").getByRole("button", { name: "Add brand" }).click();
     await expectStatus(pg, "Brand added.");
   }, pg);
   let kalki;
@@ -790,17 +806,20 @@ try {
     await pg.goto(`${BASE}/br/onboarded`);
     const row = pg.locator("li", { hasText: "E2E Kalki Fashion" });
     await row.getByText("Commission missing").waitFor();
-    await row.getByText("Edit").click();
-    await row.locator('input[name="commission_pct"]').fill("18");
-    await row.getByRole("button", { name: "Save" }).click();
-    await row.getByText("18%").first().waitFor();
+    await row.getByRole("button", { name: "Edit" }).click();
+    await pg.getByRole("dialog").locator('input[name="commission_pct"]').fill("18");
+    await pg.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    await expectStatus(pg, "Saved.");
+    await pg.reload();
+    await pg.locator("li", { hasText: "E2E Kalki Fashion" }).getByText("18%").first().waitFor();
   }, pg);
   await check("Member sees the partner row but never a password control", async () => {
     await pg.goto(`${BASE}/br/credentials`);
     await pg.getByText("E2E Kalki Fashion").first().waitFor();
     assert(await pg.getByRole("button", { name: "Reveal password" }).count() === 0, "reveal offered to member");
-    await openAllDetails(pg);
-    assert(await pg.locator('input[name="password"]').count() === 0, "password field offered to member");
+    await pg.locator("li", { hasText: "E2E Kalki Fashion" }).getByRole("button", { name: "Edit" }).click();
+    await pg.getByRole("dialog").waitFor();
+    assert(await pg.getByRole("dialog").locator('input[name="password"]').count() === 0, "password field offered to member");
   }, pg);
   await shot(pg, "41-member-brand");
 
@@ -808,10 +827,11 @@ try {
   await check("BR head sets a password, reveals it once, and the view is logged", async () => {
     await pg.goto(`${BASE}/br/credentials`);
     const row = pg.locator("li", { hasText: "E2E Kalki Fashion" });
-    await row.getByText("Edit").click();
-    await row.locator('input[name="email"]').fill("partner@kalki.example");
-    await row.locator('input[name="password"]').fill("Kalki#2026");
-    await row.getByRole("button", { name: "Save" }).click();
+    await row.getByRole("button", { name: "Edit" }).click();
+    const dlg = pg.getByRole("dialog");
+    await dlg.locator('input[name="email"]').fill("partner@kalki.example");
+    await dlg.locator('input[name="password"]').fill("Kalki#2026");
+    await dlg.getByRole("button", { name: "Save" }).click();
     await expectStatus(pg, "Saved.");
     await pg.reload();
     const r2 = pg.locator("li", { hasText: "E2E Kalki Fashion" });
@@ -826,8 +846,9 @@ try {
   const OP = await login("ops");
   pg = OP.page;
   await check("Operations: catalogue queue without credentials; marks catalogue updated", async () => {
-    assert((await sidebarText(pg)).includes("Catalogues"), "no Catalogues nav");
-    await pg.goto(`${BASE}/br/catalogues`);
+    await pg.goto(`${BASE}/my-day`);
+    await pg.getByRole("link", { name: "Catalogues", exact: true }).first().click();
+    await pg.waitForURL(/\/br\/catalogues/);
     const row = pg.locator("tr", { hasText: "E2E Kalki Fashion" });
     await row.waitFor();
     assert(await pg.getByText("partner@kalki.example").count() === 0, "email visible to Operations");
@@ -853,10 +874,10 @@ try {
   pg = AN.page;
   await check("Member's My day: brands card and weekly target counts (no scores)", async () => {
     await pg.goto(`${BASE}/my-day`);
-    await pg.locator("div.rounded-xl", { hasText: "My brands" }).first().waitFor();
-    const card = pg.locator("div.rounded-xl", { hasText: "This week's targets" }).first();
-    const line = await card.locator("li", { hasText: "Brands onboarded" }).first().innerText();
-    assert(/1\s*of 2/.test(line.replace(/\n/g, " ")), line);
+    await pg.getByText("My brands", { exact: true }).first().waitFor();
+    const card = pg.locator("div.rounded-xl", { hasText: "My targets this week" }).first();
+    const line = await card.locator("tr", { hasText: "Brands onboarded" }).first().innerText();
+    assert(/\b1\s+2\b/.test(line.replace(/\s+/g, " ")), line);
     assert(!/%/.test(await card.innerText()), "score shown");
   }, pg);
   await shot(pg, "44-member-my-day");

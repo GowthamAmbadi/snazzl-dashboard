@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Store } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Disclosure } from "@/components/ui/disclosure";
+import { SlideOver } from "@/components/ui/slide-over";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StageBadge } from "@/components/br/badges";
@@ -40,8 +40,13 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader title={isManager ? "Business Relations" : "My brands"}
-        description={isManager ? "Every list. Filter by person to see someone's brands." : "Brands on your lists. Partners on a shared list see the same records and each other's updates."} />
-      <BrTabs active="/br/brands" manager={isManager} />
+        description={isManager ? "Brand acquisition · every list. Filter by person to see someone's brands." : "Brands on your lists. Partners on a shared list see the same records and each other's updates."}
+        actions={myLists.length > 0 ? (
+          <SlideOver label={isManager ? "Add lead" : "Add brand"} size="lg" title="Add a brand" description="It starts at Not set; change the stage (with a remark) on its page.">
+            <BrandForm lists={myLists} />
+          </SlideOver>
+        ) : undefined} />
+      <BrTabs active="/br/brands" manager={isManager} v={v} />
 
       <form action="/br/brands" className="mb-4 flex flex-wrap gap-2">
         <input key={sp.q ?? ""} name="q" defaultValue={sp.q ?? ""} placeholder="Search brand" aria-label="Search brand" className="h-8 w-44 rounded-lg border border-slate-200 bg-white px-2.5 text-sm" />
@@ -63,11 +68,6 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
         {filtered && <Link href="/br/brands" className="self-center text-xs text-accent-700 hover:underline">Clear</Link>}
       </form>
 
-      {myLists.length > 0 && (
-        <Disclosure className="mb-4 rounded-xl border border-slate-200 bg-white" summaryClassName="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700" summary="+ Add a brand">
-          <div className="border-t border-slate-100 px-5 py-4"><BrandForm lists={myLists} /></div>
-        </Disclosure>
-      )}
 
       <Card className="overflow-hidden">
         {brands.length ? (

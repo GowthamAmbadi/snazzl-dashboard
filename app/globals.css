@@ -1,14 +1,32 @@
 @import "tailwindcss";
 
+/*
+ * Snazzl design tokens (from the approved sample): ink #15171C, muted #5F6673, hairlines #E7E8EC,
+ * canvas #F6F7F9, accent indigo #3446C8. The slate scale is remapped to these neutrals so every
+ * screen uses the same calm palette.
+ */
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
   --color-accent-50: #eef0fb;
-  --color-accent-100: #dde1f7;
-  --color-accent-200: #b9c1ef;
+  --color-accent-100: #e8eeff;
+  --color-accent-200: #c9cff3;
+  --color-accent-300: #aab3ec;
   --color-accent-500: #4a5bd4;
   --color-accent-600: #3446c8;
-  --color-accent-700: #2a39a6;
-  --color-accent-800: #222e84;
+  --color-accent-700: #2536a8;
+  --color-accent-800: #1e2b86;
+
+  --color-slate-50: #f6f7f9;
+  --color-slate-100: #eff0f3;
+  --color-slate-200: #e7e8ec;
+  --color-slate-300: #d3d6dd;
+  --color-slate-400: #9aa0ab;
+  --color-slate-500: #5f6673;
+  --color-slate-600: #5f6673;
+  --color-slate-700: #3c414c;
+  --color-slate-800: #252931;
+  --color-slate-900: #15171c;
 }
 
 :root {
@@ -16,17 +34,41 @@
 }
 
 body {
-  @apply bg-white text-slate-800 antialiased;
-  font-feature-settings: "cv11", "ss01";
+  @apply bg-slate-50 text-slate-900 antialiased;
 }
 
 /* Thin, quiet scrollbars for horizontal tables and boards */
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: #d3d6dd transparent;
+}
+
+/* Hide the scrollbar on horizontally scrolling pill rows (still scrollable) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-accent-600);
   outline-offset: 2px;
+}
+
+/* Tables: 12px muted headers, 14px cells, hairline rows (the sample's table style) */
+.data-table th {
+  @apply pb-2 text-left text-xs font-medium text-slate-500;
+}
+.data-table td {
+  @apply border-t border-slate-100 py-3 text-sm;
+}
+
+@keyframes snz-slide-in {
+  from { transform: translateX(16px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes snz-fade-up {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }

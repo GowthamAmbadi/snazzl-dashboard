@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, Target } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { cn } from "@/components/ui/cn";
+import { PillTabs } from "@/components/ui/pill-tabs";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { EditMetricRow, NewMetricForm } from "@/components/targets/metric-forms";
@@ -49,12 +49,8 @@ export default async function TargetsPage({ searchParams }: { searchParams: Prom
         description="Set each person's weekly targets (Monday to Sunday). Progress counts logged activity and finished tasks." />
 
       {scope.length > 1 && (
-        <div className="mb-5 flex flex-wrap gap-1.5">
-          {scope.map((d) => (
-            <Link key={d.id} href={`/kpis/targets?dept=${d.slug}&week=${week}`} className={cn("rounded-full border px-3 py-1 text-xs",
-              d.id === dept.id ? "border-accent-200 bg-accent-50 font-medium text-accent-700" : "border-slate-200 bg-white text-slate-600")}>{d.name}</Link>
-          ))}
-        </div>
+        <PillTabs className="mb-5" active={`/kpis/targets?dept=${dept.slug}&week=${week}`}
+          tabs={scope.map((d) => ({ href: `/kpis/targets?dept=${d.slug}&week=${week}`, label: d.name }))} />
       )}
 
       <div className="mb-4 flex items-center gap-2">

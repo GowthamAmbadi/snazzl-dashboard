@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BadgeCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Disclosure } from "@/components/ui/disclosure";
+import { SlideOver } from "@/components/ui/slide-over";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { CatalogueBadge } from "@/components/br/badges";
@@ -14,7 +14,7 @@ import { formatDate } from "@/lib/format";
 export const metadata = { title: "Onboarded brands" };
 
 export default async function OnboardedPage() {
-  const { isManager, supabase } = await brContext();
+  const { v, isManager, supabase } = await brContext();
   const [{ data }, { data: brands }] = await Promise.all([
     supabase.from("onboarded_brands").select("*").order("onboarded_on", { ascending: false }),
     supabase.from("brands").select("id, name"),
@@ -24,7 +24,7 @@ export default async function OnboardedPage() {
   return (
     <>
       <PageHeader title={isManager ? "Business Relations" : "Onboarded"} description="Brands moved to Onboarded. Moving a lead to Onboarded creates its record here." />
-      <BrTabs active="/br/onboarded" manager={isManager} />
+      <BrTabs active="/br/onboarded" manager={isManager} v={v} />
       <Card className="overflow-hidden">
         {rows.length ? (
           <ul className="divide-y divide-slate-100">
@@ -43,9 +43,9 @@ export default async function OnboardedPage() {
                     <span className={o.commission_pct === null ? "text-amber-700" : "tabular-nums text-slate-700"}>{o.commission_pct === null ? "Commission missing" : `${o.commission_pct}%`}</span>
                     <span className="ml-auto"><CatalogueBadge status={o.catalogue_status} /></span>
                   </div>
-                  <Disclosure className="mt-2" summaryClassName="cursor-pointer text-xs font-medium text-accent-700" summary="Edit">
-                    <div className="mt-3 rounded-lg bg-slate-50 p-4"><OnboardedForm o={o} /></div>
-                  </Disclosure>
+                  <div className="mt-1.5"><SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title="Edit onboarded brand">
+                    <OnboardedForm o={o} />
+                  </SlideOver></div>
                 </li>
               );
             })}

@@ -8,7 +8,7 @@ export function ClosePeriodButton({ kind, start, label }: { kind: "week" | "mont
     <ActionForm action={closePeriod}>
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="start" value={start} />
-      <SubmitButton size="sm" variant="secondary" pendingText="Closing…">Close {label}</SubmitButton>
+      <SubmitButton size="lg" pendingText="Closing…">Close {label}</SubmitButton>
     </ActionForm>
   );
 }

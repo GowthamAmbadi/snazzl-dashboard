@@ -1,61 +1,80 @@
 import type { Viewer } from "@/lib/viewer";
-import { isHead } from "@/lib/viewer";
 
-export type NavIcon =
-  | "home" | "tasks" | "projects" | "departments" | "department" | "users" | "settings" | "activity" | "bell" | "setup"
-  | "overview" | "kpis" | "meetings" | "budget" | "settlements" | "people" | "claims" | "br" | "catalogues";
-
-export interface NavItem { href: string; label: string; icon: NavIcon }
+export interface NavItem { href: string; label: string; match?: string[] }
 export interface NavSection { title?: string; items: NavItem[] }
+export interface Tab { href: string; label: string }
 
-/** Sidebar entries for the viewer. Hiding a link is a convenience; the database enforces access. */
+/** Team member = not Super Admin and not a department head (Finance may still have money pages). */
+export const isTeamMember = (v: Viewer) => !v.isSuperAdmin && v.headOf.length === 0;
+
+function memberships(v: Viewer) {
+  const mine = v.departments.filter((d) => v.memberships.some((m) => m.department_id === d.id));
+  return {
+    projects: mine.some((d) => d.uses_projects),
+    br: mine.some((d) => d.kind === "business_relations"),
+    catalogue: mine.some((d) => d.catalogue_team),
+  };
+}
+
+/** The tabs inside "My work" for a team member (the sample's member view). */
+export function myWorkTabs(v: Viewer): Tab[] {
+  const m = memberships(v);
+  const tabs: Tab[] = [{ href: "/my-day", label: "My day" }];
+  if (m.br) tabs.push({ href: "/br/brands", label: "My brands" });
+  tabs.push({ href: "/tasks", label: "My tasks" });
+  if (m.projects) tabs.push({ href: "/projects", label: "Projects" });
+  if (m.br) tabs.push({ href: "/br/onboarded", label: "Onboarded" }, { href: "/br/credentials", label: "Partners" });
+  if (m.catalogue) tabs.push({ href: "/br/catalogues", label: "Catalogues" });
+  tabs.push({ href: "/meetings", label: "Meetings" });
+  tabs.push({ href: "/claims", label: m.br ? "My expenses" : "Claims" });
+  return tabs;
+}
+
+/** Sidebar entries. Hiding a link is a convenience; the database enforces access. */
 export function navFor(v: Viewer): NavSection[] {
-  const headDepts = v.departments.filter((d) => v.headOf.includes(d.id));
-  const manager = v.isSuperAdmin || headDepts.length > 0;
-  const main: NavItem[] = manager
-    ? [{ href: "/overview", label: "Overview", icon: "overview" }, { href: "/my-day", label: "My day", icon: "home" }]
-    : [{ href: "/my-day", label: "My day", icon: "home" }];
+  if (isTeamMember(v)) {
+    const tabs = myWorkTabs(v);
+    const items: NavItem[] = [{ href: "/my-day", label: "My work", match: [...tabs.map((t) => t.href), "/tasks/", "/br/brands/", "/notifications"] }];
+    if (v.isFinance) {
+      items.push({ href: "/budget", label: "Budget" }, { href: "/settlements", label: "Settlements" });
+    }
+    return [{ items }];
+  }
 
+  const items: NavItem[] = [{ href: "/overview", label: "Overview" }];
   if (v.isSuperAdmin) {
-    main.push({ href: "/departments", label: "Departments", icon: "departments" });
-    main.push({ href: "/tasks", label: "Tasks", icon: "tasks" });
-  } else if (isHead(v)) {
-    // The BR head's department lives in the Business Relations workspace (with a Tasks tab).
-    for (const d of headDepts.filter((x) => x.kind !== "business_relations")) main.push({ href: `/departments/${d.slug}`, label: d.name, icon: "department" });
-    main.push({ href: "/tasks", label: "Tasks", icon: "tasks" });
+    items.push({ href: "/departments", label: "Departments", match: ["/departments", "/br"] });
   } else {
-    main.push({ href: "/tasks", label: "My tasks", icon: "tasks" });
+    const heads = v.departments.filter((d) => v.headOf.includes(d.id));
+    for (const d of heads) {
+      const br = d.kind === "business_relations";
+      items.push({
+        href: br ? "/br" : `/departments/${d.slug}`,
+        label: heads.length > 1 ? d.name : "My department",
+        match: br ? ["/br", `/departments/${d.slug}`] : [`/departments/${d.slug}`],
+      });
+    }
   }
-
-  const memberOfProjectDept = v.memberships.some(
-    (m) => !m.is_head && v.departments.find((d) => d.id === m.department_id)?.uses_projects,
+  items.push(
+    { href: "/kpis", label: "KPIs" },
+    { href: "/tasks", label: "Tasks" },
+    { href: "/budget", label: "Budget" },
+    { href: "/people", label: "People" },
+    { href: "/settlements", label: "Settlements" },
+    { href: "/meetings", label: "Meetings" },
   );
-  if (!v.isSuperAdmin && memberOfProjectDept) main.push({ href: "/projects", label: "Projects", icon: "projects" });
-  const br = v.departments.find((d) => d.kind === "business_relations");
-  const brManager = !!br && (v.isSuperAdmin || v.headOf.includes(br.id));
-  const brMember = !!br && v.memberships.some((m) => m.department_id === br.id);
-  if (brManager) main.push({ href: "/br", label: "Business Relations", icon: "br" });
-  else if (brMember) main.push({ href: "/br/brands", label: "My brands", icon: "br" });
-  const catalogueTeam = v.departments.some((d) => d.catalogue_team && v.memberships.some((m) => m.department_id === d.id));
-  if (catalogueTeam) main.push({ href: "/br/catalogues", label: "Catalogues", icon: "catalogues" });
-  if (manager) main.push({ href: "/kpis", label: "KPIs", icon: "kpis" });
-  main.push({ href: "/meetings", label: "Meetings", icon: "meetings" });
-  if (manager || v.isFinance) {
-    main.push({ href: "/budget", label: "Budget", icon: "budget" });
-    main.push({ href: "/settlements", label: "Settlements", icon: "settlements" });
-  }
-  if (manager) main.push({ href: "/people", label: "People", icon: "people" });
-  main.push({ href: "/claims", label: manager || v.isFinance ? "My claims" : brMember ? "My expenses" : "Claims", icon: "claims" });
+  const catalogueHead = v.departments.some((d) => d.catalogue_team && v.headOf.includes(d.id));
+  if (catalogueHead) items.push({ href: "/br/catalogues", label: "Catalogues" });
 
-  const sections: NavSection[] = [{ items: main }];
+  const sections: NavSection[] = [{ items }, { title: "You", items: [{ href: "/my-day", label: "My day" }, { href: "/claims", label: "My claims" }] }];
   if (v.isSuperAdmin) {
     sections.push({
       title: "Admin",
       items: [
-        { href: "/admin/users", label: "People & access", icon: "users" },
-        { href: "/admin/departments", label: "Department settings", icon: "settings" },
-        { href: "/admin/activity", label: "Activity log", icon: "activity" },
-        ...(v.setupComplete ? [] : [{ href: "/setup", label: "Finish setup", icon: "setup" as const }]),
+        { href: "/admin/users", label: "People & access" },
+        { href: "/admin/departments", label: "Department settings" },
+        { href: "/admin/activity", label: "Activity log" },
+        ...(v.setupComplete ? [] : [{ href: "/setup", label: "Finish setup" }]),
       ],
     });
   }

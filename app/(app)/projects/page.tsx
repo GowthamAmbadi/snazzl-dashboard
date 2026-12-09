@@ -10,6 +10,7 @@ import { loadLookups } from "@/lib/lookups";
 import { getProjectProgress, getTasks } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { requireViewer } from "@/lib/viewer";
+import { MyWorkTabs } from "@/components/shell/my-work-tabs";
 
 export const metadata = { title: "Projects" };
 
@@ -29,7 +30,8 @@ export default async function MyProjectsPage() {
 
   return (
     <>
-      <PageHeader title="Projects" description="Projects you work on. Progress counts everyone's tasks, weighted by effort." />
+      <PageHeader title="My work" description="Projects you work on. Progress counts everyone's tasks, weighted by effort." />
+      <MyWorkTabs v={v} active="/projects" />
       {!projects.length ? (
         <Card><EmptyState icon={FolderKanban} title="You're not on a project yet" description="When your head assigns you a project task, the project appears here." /></Card>
       ) : (

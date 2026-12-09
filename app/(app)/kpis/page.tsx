@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Gauge } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { cn } from "@/components/ui/cn";
-import { Disclosure } from "@/components/ui/disclosure";
+import { LinkButton } from "@/components/ui/button";
+import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { PillTabs } from "@/components/ui/pill-tabs";
+import { SlideOver } from "@/components/ui/slide-over";
+import { StatCard } from "@/components/ui/stat-card";
 import { KpiDefinition } from "@/components/kpis/definition";
 import { KpiForm } from "@/components/kpis/kpi-forms";
 import { Sparkline } from "@/components/kpis/sparkline";
 import { KpiStatusBadge } from "@/components/kpis/status-badge";
-import { PERIOD_LABEL, formatKpiValue, periodLabel } from "@/lib/kpi";
+import { formatKpiValue, periodLabel, PERIOD_LABEL } from "@/lib/kpi";
 import { loadKpis } from "@/lib/kpi-data";
 import { loadLookups } from "@/lib/lookups";
 import { createClient } from "@/lib/supabase/server";
@@ -26,74 +28,62 @@ export default async function KpisPage({ searchParams }: { searchParams: Promise
   const dept = scope.find((d) => d.slug === sp.dept);
   const supabase = await createClient();
   const [kpis, lk] = await Promise.all([loadKpis(supabase, { departmentId: dept?.id }), loadLookups(supabase, v.departments)]);
-
-  const groups = (dept ? [dept] : scope).map((d) => ({ dept: d, items: kpis.filter((k) => k.department_id === d.id) }));
-  const deptOpts = scope.map((d) => ({ id: d.id, name: d.name }));
+  const onTarget = kpis.filter((k) => k.status === "on_track").length;
+  const behind = kpis.filter((k) => k.status === "off_track" || k.status === "at_risk").length;
+  const deptOpts = (dept ? [dept] : scope).map((d) => ({ id: d.id, name: d.name }));
+  const month = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date());
 
   return (
     <>
-      <PageHeader title="KPIs" description="Each KPI shows its written definition. Status: on track at or better than target, at risk within 20%, off track beyond."
-        actions={<Link href="/kpis/targets" className="h-9 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Weekly targets</Link>} />
+      <PageHeader title="KPI tracker" description={`${month} · Every KPI shows its definition. On target at or better than target; at risk within 20%.`}
+        actions={<>
+          <LinkButton href={`/kpis/targets${dept ? `?dept=${dept.slug}` : ""}`} variant="secondary" size="lg">Weekly targets</LinkButton>
+          <SlideOver label="Add KPI" size="lg" title="Add a KPI" description="A KPI needs a written definition: what is counted, the formula and the period.">
+            <KpiForm departments={deptOpts} peopleByDept={lk.peopleByDept} />
+          </SlideOver>
+        </>} />
 
       {scope.length > 1 && (
-        <div className="mb-5 flex flex-wrap gap-1.5">
-          <Chip href="/kpis" active={!dept}>All departments</Chip>
-          {scope.map((d) => <Chip key={d.id} href={`/kpis?dept=${d.slug}`} active={dept?.id === d.id}>{d.name}</Chip>)}
-        </div>
+        <PillTabs className="mb-5" active={dept ? `/kpis?dept=${dept.slug}` : "/kpis"}
+          tabs={[{ href: "/kpis", label: "All departments" }, ...scope.map((d) => ({ href: `/kpis?dept=${d.slug}`, label: d.name }))]} />
       )}
 
-      <Disclosure className="mb-6 rounded-xl border border-slate-200 bg-white" defaultOpen={!kpis.length}
-        summaryClassName="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700" summary="+ New KPI">
-        <div className="border-t border-slate-100 px-5 py-4">
-          <KpiForm departments={dept ? [{ id: dept.id, name: dept.name }] : deptOpts} peopleByDept={lk.peopleByDept} />
-        </div>
-      </Disclosure>
-
-      <div className="space-y-6">
-        {groups.map(({ dept: d, items }) => (
-          <Card key={d.id} className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
-              <h2 className="text-sm font-semibold text-slate-900">{d.name}</h2>
-              <span className="text-xs text-slate-500">{items.length} KPI{items.length === 1 ? "" : "s"}</span>
-            </div>
-            {items.length ? (
-              <ul className="divide-y divide-slate-100">
-                {items.map((k) => (
-                  <li key={k.id}>
-                    <Link href={`/kpis/${k.id}`} className="grid gap-3 px-5 py-4 hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_7rem_8rem_7rem_6.5rem] md:items-center">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900">
-                          {k.name}
-                          {k.scope === "person" && k.owner_id && <span className="font-normal text-slate-500"> · {lk.peopleName[k.owner_id]}</span>}
-                        </p>
-                        <KpiDefinition kpi={k} compact />
-                        {k.scope === "department" && k.owner_id && <p className="mt-1 text-xs text-slate-500">Owner: {lk.peopleName[k.owner_id]}</p>}
-                      </div>
-                      <div className="text-xs text-slate-500"><span className="md:hidden">Period: </span>{PERIOD_LABEL[k.period]}</div>
-                      <div className="text-sm tabular-nums">
-                        <span className="font-semibold text-slate-900">{formatKpiValue(k.latest?.actual, k.unit)}</span>
-                        <span className="text-slate-400"> / {formatKpiValue(k.target, k.unit)}</span>
-                        {k.latest && <p className="text-xs text-slate-400">{periodLabel(k.period, k.latest.period_start, true)}</p>}
-                      </div>
-                      <Sparkline values={k.points.map((p) => p.actual)} label={`${k.name} trend: ${k.points.map((p) => `${periodLabel(k.period, p.period_start)} ${p.actual ?? "no data"}`).join(", ")}`} />
-                      <div><KpiStatusBadge status={k.status} /></div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState icon={Gauge} compact title="No KPIs yet" description="Add one above. Every KPI needs a written definition: what is counted, the formula and the period." />
-            )}
-          </Card>
-        ))}
+      <div className="mb-[18px] grid grid-cols-1 gap-[18px] sm:grid-cols-3">
+        <StatCard label="Total KPIs" value={kpis.length} hint={dept ? dept.name : "All departments"} />
+        <StatCard label="On target" value={onTarget} hint={kpis.length ? `${Math.round((onTarget / kpis.length) * 100)}%` : "–"} tone={onTarget ? "success" : "default"} />
+        <StatCard label="Behind" value={behind} hint={behind ? "Need action" : "Nothing behind"} tone={behind ? "danger" : "default"} />
       </div>
-    </>
-  );
-}
 
-function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link href={href} className={cn("rounded-full border px-3 py-1 text-xs",
-      active ? "border-accent-200 bg-accent-50 font-medium text-accent-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300")}>{children}</Link>
+      <Card>
+        <CardHeader title={`KPIs: ${dept ? dept.name : "All departments"}`} />
+        {kpis.length ? (
+          <div className="scroll-thin overflow-x-auto px-5 pb-4">
+            <table className="data-table w-full min-w-[860px]">
+              <thead><tr>{!dept && <th>Department</th>}<th>KPI</th><th>Target</th><th>Actual</th><th>Trend</th><th>Status</th></tr></thead>
+              <tbody>
+                {kpis.map((k) => (
+                  <tr key={k.id} className="align-top">
+                    {!dept && <td className="whitespace-nowrap">{lk.deptName[k.department_id]}</td>}
+                    <td className="max-w-[26rem]">
+                      <Link href={`/kpis/${k.id}`} className="font-medium hover:text-accent-700">{k.name}</Link>
+                      {k.scope === "person" && k.owner_id && <span className="text-slate-500"> · {lk.peopleName[k.owner_id]}</span>}
+                      <span className="text-xs text-slate-500"> · {PERIOD_LABEL[k.period]}</span>
+                      <KpiDefinition kpi={k} compact />
+                    </td>
+                    <td className="whitespace-nowrap tabular-nums">{formatKpiValue(k.target, k.unit)}</td>
+                    <td className="whitespace-nowrap tabular-nums">{formatKpiValue(k.latest?.actual, k.unit)}
+                      {k.latest && <span className="block text-xs text-slate-500">{periodLabel(k.period, k.latest.period_start, true)}</span>}</td>
+                    <td><Sparkline values={k.points.map((p) => p.actual)} width={88} height={26} label={`${k.name} trend: ${k.points.map((p) => `${periodLabel(k.period, p.period_start)} ${p.actual ?? "no data"}`).join(", ")}`} /></td>
+                    <td><KpiStatusBadge status={k.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState icon={Gauge} title="No KPIs yet" description="Add one with the button above. Every KPI needs a written definition: what is counted, the formula and the period." />
+        )}
+      </Card>
+    </>
   );
 }
