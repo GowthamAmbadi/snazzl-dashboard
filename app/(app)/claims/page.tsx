@@ -39,7 +39,7 @@ export default async function ClaimsPage() {
   return (
     <>
       <PageHeader title={isTeamMember(v) ? "My work" : "My claims"}
-        description="Expenses you paid for: Submitted → Approved → Paid. Snazzl records payments; it doesn't move money."
+        description="Expenses you paid for: Submitted → Approved → Paid. Snazzl. records payments; it doesn't move money."
         actions={depts.length ? (
           <SlideOver label="Submit claim" size="lg" title="Submit a claim" description="Your head approves it; Finance marks it paid.">
             <ClaimForm departments={depts} categories={categories} projectsByDept={projectsByDept} today={today} />

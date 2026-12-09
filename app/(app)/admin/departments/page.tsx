@@ -42,7 +42,7 @@ export default async function DepartmentSettingsPage() {
           </Card>
           <Card>
             <CardHeader title="Company" />
-            <CardBody><CompanySettingsForm name={settings?.company_name ?? "Snazzl"} domain={settings?.company_domain ?? null} /></CardBody>
+            <CardBody><CompanySettingsForm name={settings?.company_name ?? "Snazzl."} domain={settings?.company_domain ?? null} /></CardBody>
           </Card>
         </div>
       </div>

@@ -19,7 +19,7 @@ export default async function WelcomePage() {
     <main className="min-h-screen bg-slate-50 px-4 py-10 sm:py-16">
       <div className="mx-auto w-full max-w-2xl">
         <div className="mb-6 flex items-center justify-between">
-          <span className="flex items-center gap-2 text-xl font-semibold tracking-tight text-slate-900"><LogoMark bold className="h-8" />snazzl</span>
+          <span className="flex items-center gap-2 text-xl font-semibold tracking-tight text-slate-900"><LogoMark bold className="h-8" />Snazzl.</span>
           <form action="/auth/signout" method="post"><button className="text-[13px] text-slate-500 hover:text-slate-900">Sign out</button></form>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white px-6 py-8 sm:px-9">

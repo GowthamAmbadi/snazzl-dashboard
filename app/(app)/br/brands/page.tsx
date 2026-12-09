@@ -76,7 +76,7 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
               <thead><tr className="border-b border-slate-100 text-left text-xs text-slate-500">
                 <th className="px-4 py-2 font-medium">Brand</th><th className="px-3 py-2 font-medium">Stage</th><th className="px-3 py-2 font-medium">Remarks</th>
                 <th className="px-3 py-2 font-medium">Lead</th><th className="px-3 py-2 font-medium">Phone</th><th className="px-3 py-2 font-medium">Lead status</th>
-                <th className="px-3 py-2 font-medium">Last contacted</th><th className="px-3 py-2 font-medium">Next follow-up</th><th className="px-3 py-2 font-medium">Snazzl POC</th>
+                <th className="px-3 py-2 font-medium">Last contacted</th><th className="px-3 py-2 font-medium">Next follow-up</th><th className="px-3 py-2 font-medium">Snazzl. POC</th>
                 <th className="px-3 py-2 font-medium">Location</th><th className="px-3 py-2 font-medium">Sheet</th>{isManager && <th className="px-4 py-2 font-medium">List</th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-50">

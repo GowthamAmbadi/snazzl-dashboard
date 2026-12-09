@@ -5,8 +5,8 @@ import "./globals.css";
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Snazzl", template: "%s · Snazzl" },
-  description: "Snazzl team dashboard",
+  title: { default: "Snazzl.", template: "%s · Snazzl." },
+  description: "Snazzl. team dashboard",
   robots: { index: false, follow: false },
 };
 

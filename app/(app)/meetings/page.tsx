@@ -26,8 +26,8 @@ const GOOGLE_MSG: Record<string, { tone: "ok" | "err"; text: string }> = {
   connected: { tone: "ok", text: "Google Calendar connected." },
   cancelled: { tone: "err", text: "Connection cancelled." },
   failed: { tone: "err", text: "Google didn't complete the connection. Please try again." },
-  wrong_account: { tone: "err", text: "Please connect the Google account you sign in to Snazzl with." },
-  no_permission: { tone: "err", text: "Snazzl needs permission to manage calendar events. Please allow it when Google asks." },
+  wrong_account: { tone: "err", text: "Please connect the Google account you sign in to Snazzl. with." },
+  no_permission: { tone: "err", text: "Snazzl. needs permission to manage calendar events. Please allow it when Google asks." },
   not_configured: { tone: "err", text: "Google Calendar isn't set up on the server yet (see SETUP.md)." },
 };
 
@@ -142,7 +142,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
               <ScheduleMeetingForm departments={invitableDepts} people={pickable} today={todayIST()} />
             ) : (
               <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
-                <p className="flex-1">Connect your Google Calendar once. Snazzl then creates each event with a Google Meet link, and Google emails the invitations.</p>
+                <p className="flex-1">Connect your Google Calendar once. Snazzl. then creates each event with a Google Meet link, and Google emails the invitations.</p>
                 <LinkButton href="/api/google/connect" prefetch={false} size="lg">Connect Google Calendar</LinkButton>
               </div>
             )}

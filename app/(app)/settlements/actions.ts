@@ -108,7 +108,7 @@ export async function markPaid(_: ActionState, form: FormData): Promise<ActionSt
     .update({ status: "paid", ...(ref ? { payment_ref: ref } : {}) }, { count: "exact" }).in("id", ids);
   if (error) return { error: friendlyError(error) };
   refresh();
-  return { ok: true, message: `${count ?? 0} marked paid. (Snazzl records the payment; it doesn't move money.)` };
+  return { ok: true, message: `${count ?? 0} marked paid. (Snazzl. records the payment; it doesn't move money.)` };
 }
 
 /** Fast entry of past payments (Finance / Super Admin). Rows arrive as JSON. */

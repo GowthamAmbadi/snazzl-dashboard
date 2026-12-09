@@ -54,7 +54,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
             {dob && (
               <div className="flex items-start gap-3"><Cake className="mt-0.5 h-4 w-4 text-slate-400" /><div><dt className="text-xs text-slate-500">Date of birth <span className="text-slate-400">(private)</span></dt><dd className="text-slate-900">{birthdayLabel(dob)} {dob.slice(0, 4)} · {ageFrom(dob, todayIST())} years</dd></div></div>
             )}
-            <div className="flex items-start gap-3"><span className="mt-0.5 h-4 w-4" /><div><dt className="text-xs text-slate-500">At Snazzl since</dt><dd className="text-slate-900">{formatDate(person.created_at.slice(0, 10))}</dd></div></div>
+            <div className="flex items-start gap-3"><span className="mt-0.5 h-4 w-4" /><div><dt className="text-xs text-slate-500">At Snazzl. since</dt><dd className="text-slate-900">{formatDate(person.created_at.slice(0, 10))}</dd></div></div>
           </dl>
         </div>
       </Card>

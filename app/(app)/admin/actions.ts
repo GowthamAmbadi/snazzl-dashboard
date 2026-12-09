@@ -21,7 +21,7 @@ export async function saveCompanySettings(_: ActionState, form: FormData): Promi
   if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) return { error: "Enter a domain like snazzl.in" };
   const supabase = await createClient();
   const { error } = await supabase.from("app_settings")
-    .update({ company_name: str(form, "company_name") || "Snazzl", company_domain: domain || null, updated_at: new Date().toISOString() })
+    .update({ company_name: str(form, "company_name") || "Snazzl.", company_domain: domain || null, updated_at: new Date().toISOString() })
     .eq("id", 1);
   if (error) return { error: friendlyError(error) };
   return done("Saved.");

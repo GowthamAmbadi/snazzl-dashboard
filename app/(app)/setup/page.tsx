@@ -47,7 +47,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
         {step === 1 && (
           <>
             <CardHeader title="Company" description="Sign-in is restricted to your Google Workspace domain." />
-            <CardBody><CompanySettingsForm name={settings?.company_name ?? "Snazzl"} domain={settings?.company_domain ?? null} /></CardBody>
+            <CardBody><CompanySettingsForm name={settings?.company_name ?? "Snazzl."} domain={settings?.company_domain ?? null} /></CardBody>
           </>
         )}
         {step === 2 && (

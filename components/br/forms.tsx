@@ -27,7 +27,7 @@ export function BrandForm({ lists, brand, canMove }: { lists: Opt[]; brand?: Bra
         <Field label="Lead status (call result)" htmlFor="bf-status"><Input id="bf-status" name="lead_status" defaultValue={brand?.lead_status} placeholder="e.g. Not picked, call back" /></Field>
         <Field label="Last contacted" htmlFor="bf-last"><Input id="bf-last" name="last_contacted" type="date" defaultValue={brand?.last_contacted ?? ""} /></Field>
         <Field label="Next follow-up" htmlFor="bf-next"><Input id="bf-next" name="next_follow_up" type="date" defaultValue={brand?.next_follow_up ?? ""} /></Field>
-        <Field label="Snazzl POC" htmlFor="bf-poc"><Input id="bf-poc" name="poc" defaultValue={brand?.poc} /></Field>
+        <Field label="Snazzl. POC" htmlFor="bf-poc"><Input id="bf-poc" name="poc" defaultValue={brand?.poc} /></Field>
         <Field label="Location" htmlFor="bf-loc"><Input id="bf-loc" name="location" defaultValue={brand?.location} /></Field>
         <Field label="Sheet" htmlFor="bf-sheet" hint="Source sheet from the Excel file"><Input id="bf-sheet" name="sheet" defaultValue={brand?.sheet} /></Field>
       </div>
