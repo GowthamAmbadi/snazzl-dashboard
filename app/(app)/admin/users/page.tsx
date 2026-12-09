@@ -37,11 +37,10 @@ export default async function UsersPage() {
             {people.list.length ? (
               <ul className="divide-y divide-slate-100">
                 {people.list.map((p) => {
-                  const m = members.find((x) => x.user_id === p.id);
                   return (
                     <PersonRow key={p.id} isSelf={p.id === v.id} departments={depts} person={{
                       id: p.id, name: displayName(p), email: p.email, avatar: p.avatar_url,
-                      departmentId: m?.department_id ?? null, isHead: !!m?.is_head, finance: finance.has(p.id),
+                      memberships: members.filter((x) => x.user_id === p.id).map((x) => ({ id: x.department_id, head: x.is_head })), finance: finance.has(p.id),
                       superAdmin: p.is_super_admin, active: p.active,
                     }} />
                   );
@@ -70,7 +69,11 @@ export default async function UsersPage() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-slate-800">{i.full_name || i.email}</p>
                       <p className="truncate text-xs text-slate-500">
-                        {[i.full_name ? i.email : null, v.departments.find((d) => d.id === i.department_id)?.name, i.is_head ? "Head" : null,
+                        {[i.full_name ? i.email : null,
+                          ...[...new Set([...(i.department_ids ?? []), ...(i.department_id ? [i.department_id] : [])])].map((id) => {
+                            const name = v.departments.find((d) => d.id === id)?.name;
+                            return name && ((i.head_department_ids ?? []).includes(id) || (id === i.department_id && i.is_head)) ? `${name} (head)` : name;
+                          }),
                           i.roles.includes("finance") ? "Finance" : null, i.make_super_admin ? "Super Admin" : null, `invited ${formatDate(i.created_at.slice(0, 10))}`]
                           .filter(Boolean).join(" · ")}
                       </p>

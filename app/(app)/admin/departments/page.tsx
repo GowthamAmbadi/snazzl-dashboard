@@ -17,11 +17,12 @@ export default async function DepartmentSettingsPage() {
   const active = people.list.filter((p) => p.active);
   return (
     <>
-      <PageHeader title="Department settings" description="Add or rename departments and choose each department's head." />
+      <PageHeader title="Department settings" description="Add or rename departments and choose their heads. A department can have several heads." />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           {v.departments.map((d) => {
-            const headId = members.find((m) => m.department_id === d.id && m.is_head)?.user_id ?? null;
+            const heads = members.filter((m) => m.department_id === d.id && m.is_head)
+              .map((m) => ({ id: m.user_id, name: displayName(people.byId.get(m.user_id)) }));
             const inDept = members.filter((m) => m.department_id === d.id).map((m) => m.user_id);
             // Anyone can be made head; members of the department are listed first.
             const options = [...active].sort((a, b) => Number(inDept.includes(b.id)) - Number(inDept.includes(a.id)))
@@ -30,7 +31,7 @@ export default async function DepartmentSettingsPage() {
               <Card key={d.id}>
                 <CardHeader title={d.name} description={`${inDept.length} ${inDept.length === 1 ? "person" : "people"}`}
                   action={<div className="flex gap-1.5">{d.uses_projects && <Badge tone="accent">Projects</Badge>}{d.kind === "business_relations" && <Badge tone="violet">BR workspace</Badge>}</div>} />
-                <CardBody><DepartmentRowForm dept={d} people={options} headId={headId} /></CardBody>
+                <CardBody><DepartmentRowForm dept={d} people={options} heads={heads} /></CardBody>
               </Card>
             );
           })}

@@ -1,5 +1,5 @@
 "use client";
-import { completeSetup, createDepartment, createDepartmentsBulk, renameDepartment, saveCompanySettings, setDepartmentHead } from "@/app/(app)/admin/actions";
+import { completeSetup, createDepartment, createDepartmentsBulk, removeDepartmentHead, renameDepartment, saveCompanySettings, setDepartmentHead } from "@/app/(app)/admin/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { useRouter } from "next/navigation";
@@ -34,8 +34,9 @@ export function NewDepartmentForm() {
 }
 
 export function DepartmentRowForm({
-  dept, people, headId,
-}: { dept: { id: string; name: string; uses_projects: boolean }; people: { id: string; name: string }[]; headId: string | null }) {
+  dept, people, heads,
+}: { dept: { id: string; name: string; uses_projects: boolean }; people: { id: string; name: string }[]; heads: { id: string; name: string }[] }) {
+  const candidates = people.filter((p) => !heads.some((h) => h.id === p.id));
   return (
     <div className="grid gap-3 md:grid-cols-2">
       <ActionForm action={renameDepartment} className="flex flex-wrap items-end gap-2">
@@ -44,16 +45,31 @@ export function DepartmentRowForm({
         <Checkbox name="uses_projects" defaultChecked={dept.uses_projects} label="Projects" className="h-9" />
         <SubmitButton variant="secondary" size="md">Save</SubmitButton>
       </ActionForm>
-      <ActionForm action={setDepartmentHead} className="flex items-end gap-2">
-        <input type="hidden" name="department_id" value={dept.id} />
-        <Field label="Head" htmlFor={`dh-${dept.id}`} className="flex-1">
-          <Select id={`dh-${dept.id}`} name="user_id" defaultValue={headId ?? ""}>
-            <option value="">No head</option>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      <div>
+        <p className="mb-1.5 text-[13px] font-medium text-slate-700">Heads</p>
+        {heads.length ? (
+          <ul className="mb-2 flex flex-wrap gap-1.5">
+            {heads.map((h) => (
+              <li key={h.id} className="inline-flex items-center gap-1 rounded-full bg-accent-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-accent-700">
+                {h.name}
+                <ActionForm action={removeDepartmentHead} className="inline-flex">
+                  <input type="hidden" name="department_id" value={dept.id} />
+                  <input type="hidden" name="user_id" value={h.id} />
+                  <button type="submit" className="rounded-full px-1.5 text-accent-700/70 hover:bg-accent-100 hover:text-accent-900" aria-label={`Remove ${h.name} as head`} title="Remove as head">×</button>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mb-2 text-xs text-slate-500">No head yet.</p>}
+        <ActionForm action={setDepartmentHead} className="flex items-end gap-2">
+          <input type="hidden" name="department_id" value={dept.id} />
+          <Select name="user_id" defaultValue="" className="flex-1" aria-label={`Add a head to ${dept.name}`}>
+            <option value="">Add a head…</option>
+            {candidates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
-        </Field>
-        <SubmitButton variant="secondary">Make head</SubmitButton>
-      </ActionForm>
+          <SubmitButton variant="secondary">Add head</SubmitButton>
+        </ActionForm>
+      </div>
     </div>
   );
 }

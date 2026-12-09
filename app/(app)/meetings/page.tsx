@@ -57,7 +57,11 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
   const invitableDepts = v.departments
     .filter((d) => v.isSuperAdmin || v.headOf.includes(d.id))
     .map((d) => ({ id: d.id, name: d.name, count: members.filter((m) => m.department_id === d.id && m.user_id !== v.id && people.byId.get(m.user_id)?.active).length }));
-  const deptOf = new Map(members.map((m) => [m.user_id, v.departments.find((d) => d.id === m.department_id)?.name ?? ""]));
+  const deptOf = new Map<string, string>();
+  for (const m of members) {
+    const name = v.departments.find((d) => d.id === m.department_id)?.name;
+    if (name) deptOf.set(m.user_id, deptOf.has(m.user_id) ? `${deptOf.get(m.user_id)}, ${name}` : name);
+  }
   const pickable = people.list.filter((p) => p.active && p.id !== v.id).map((p) => ({ id: p.id, name: displayName(p), email: p.email, dept: deptOf.get(p.id) ?? "" }));
 
   const row = (m: Meeting, isPast: boolean) => {

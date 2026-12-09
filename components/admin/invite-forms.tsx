@@ -4,27 +4,26 @@ import { Plus, Trash2 } from "lucide-react";
 import { invitePeopleBulk, invitePerson } from "@/app/(app)/admin/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Field, Input, Select } from "@/components/ui/field";
+import { Checkbox, Field, Input, Label, Select } from "@/components/ui/field";
+import { DepartmentPicker } from "./department-picker";
 
 type Dept = { id: string; name: string };
 
 export function InviteForm({ departments, domain }: { departments: Dept[]; domain: string | null }) {
+  const [round, setRound] = useState(0); // remounts the department picker after each invite
   return (
-    <ActionForm action={invitePerson} resetOnSuccess className="space-y-3">
+    <ActionForm action={invitePerson} resetOnSuccess onSuccess={() => setRound((r) => r + 1)} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Work email" htmlFor="inv-email">
           <Input id="inv-email" name="email" type="email" required placeholder={domain ? `name@${domain}` : "name@company.com"} />
         </Field>
         <Field label="Name" htmlFor="inv-name"><Input id="inv-name" name="full_name" placeholder="Optional" /></Field>
-        <Field label="Department" htmlFor="inv-dept" className="sm:col-span-2">
-          <Select id="inv-dept" name="department_id" defaultValue="">
-            <option value="">None (e.g. Super Admin only)</option>
-            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </Select>
-        </Field>
+        <div className="sm:col-span-2">
+          <Label>Departments</Label>
+          <DepartmentPicker key={round} departments={departments} />
+        </div>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <Checkbox name="is_head" label="Department head" />
         <Checkbox name="finance" label="Finance role" />
         <Checkbox name="super_admin" label="Super Admin" />
       </div>

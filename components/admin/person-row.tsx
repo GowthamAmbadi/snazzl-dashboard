@@ -4,16 +4,16 @@ import { updatePersonAccess } from "@/app/(app)/admin/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox, Select } from "@/components/ui/field";
+import { Checkbox, Label } from "@/components/ui/field";
+import { DepartmentPicker, type Membership } from "./department-picker";
 
 export interface PersonView {
   id: string; name: string; email: string; avatar: string | null;
-  departmentId: string | null; isHead: boolean; finance: boolean; superAdmin: boolean; active: boolean;
+  memberships: Membership[]; finance: boolean; superAdmin: boolean; active: boolean;
 }
 
 export function PersonRow({ person, departments, isSelf }: { person: PersonView; departments: { id: string; name: string }[]; isSelf: boolean }) {
   const [editing, setEditing] = useState(false);
-  const dept = departments.find((d) => d.id === person.departmentId);
   return (
     <li className="px-5 py-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -23,8 +23,10 @@ export function PersonRow({ person, departments, isSelf }: { person: PersonView;
           <p className="truncate text-xs text-slate-500">{person.email}</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {dept && <Badge>{dept.name}</Badge>}
-          {person.isHead && <Badge tone="accent">Head</Badge>}
+          {person.memberships.map((m) => {
+            const name = departments.find((d) => d.id === m.id)?.name;
+            return name ? <Badge key={m.id} tone={m.head ? "accent" : undefined}>{name}{m.head ? " · Head" : ""}</Badge> : null;
+          })}
           {person.finance && <Badge tone="green">Finance</Badge>}
           {person.superAdmin && <Badge tone="violet">Super Admin</Badge>}
           {!person.active && <Badge tone="red">Deactivated</Badge>}
@@ -34,18 +36,15 @@ export function PersonRow({ person, departments, isSelf }: { person: PersonView;
       {editing && (
         <ActionForm action={updatePersonAccess} className="mt-3 rounded-lg bg-slate-50 p-4">
           <input type="hidden" name="user_id" value={person.id} />
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Select name="department_id" defaultValue={person.departmentId ?? ""} className="w-56" aria-label="Department">
-              <option value="">No department</option>
-              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </Select>
-            <Checkbox name="is_head" defaultChecked={person.isHead} label="Head of this department" />
+          <Label>Departments</Label>
+          <div className="max-w-md"><DepartmentPicker departments={departments} initial={person.memberships} /></div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
             <Checkbox name="finance" defaultChecked={person.finance} label="Finance role" />
             <Checkbox name="super_admin" defaultChecked={person.superAdmin} label="Super Admin" />
             <Checkbox name="active" defaultChecked={person.active} label="Active" />
             <SubmitButton size="sm">Save</SubmitButton>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Making someone head replaces the current head of that department. Deactivated people can no longer sign in or see data.</p>
+          <p className="mt-2 text-xs text-slate-500">Deactivated people can no longer sign in or see data.</p>
         </ActionForm>
       )}
     </li>

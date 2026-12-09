@@ -61,8 +61,9 @@ export default async function DepartmentPage({
   const overdue = open.filter((t) => isOverdue(t, today));
   const doneWeek = allTasks.filter((t) => t.status === "done" && (t.completed_at ?? "").slice(0, 10) >= monday).length;
   const team = (lk.membersByDept[dept.id] ?? []).slice().sort((a, b) => displayName(a).localeCompare(displayName(b)));
-  const headId = lk.members.find((m) => m.department_id === dept.id && m.is_head)?.user_id;
-  const head = headId ? lk.people.byId.get(headId) : undefined;
+  // A department can have several heads.
+  const headIds = new Set(lk.members.filter((m) => m.department_id === dept.id && m.is_head).map((m) => m.user_id));
+  const headNames = [...headIds].map((id) => displayName(lk.people.byId.get(id))).sort();
   const projects = lk.projects.filter((p) => p.department_id === dept.id && p.status !== "archived");
   const projectOptions = lk.projectsByDept[dept.id] ?? [];
   const peopleOptions = lk.peopleByDept[dept.id] ?? [];
@@ -81,7 +82,7 @@ export default async function DepartmentPage({
       <PageHeader
         breadcrumb={v.isSuperAdmin ? <Link href="/departments" className="hover:text-slate-900">Departments</Link> : undefined}
         title={dept.name}
-        description={<>Department view · {head ? `Head: ${displayName(head)}` : v.isSuperAdmin ? <Link href="/admin/departments" className="text-accent-700 hover:underline">No head yet: make someone head</Link> : "No head yet"}</>}
+        description={<>Department view · {headNames.length ? `${headNames.length > 1 ? "Heads" : "Head"}: ${headNames.join(", ")}` : v.isSuperAdmin ? <Link href="/admin/departments" className="text-accent-700 hover:underline">No head yet: make someone head</Link> : "No head yet"}</>}
         actions={<>
           <SlideOver label="Quick add" variant="secondary" size="lg" title="Quick add several tasks" description="Type tasks like a spreadsheet. Enter adds a row.">
             <BulkTaskForm departmentId={dept.id} people={peopleOptions} projects={projectOptions} usesProjects={dept.uses_projects} />
@@ -192,7 +193,7 @@ export default async function DepartmentPage({
                     const s = statsFor(p.id, peopleTasks.done, peopleTasks.open);
                     return (
                       <tr key={p.id}>
-                        <td><Link href={p.id === v.id ? "#" : `/people/${p.id}`} className="hover:text-accent-700">{displayName(p)}{p.id === headId ? " (Head)" : ""}</Link></td>
+                        <td><Link href={p.id === v.id ? "#" : `/people/${p.id}`} className="hover:text-accent-700">{displayName(p)}{headIds.has(p.id) ? " (Head)" : ""}</Link></td>
                         <td className={`tabular-nums ${s.overdue ? "text-red-600" : ""}`}>{s.open}{s.overdue ? ` (${s.overdue} late)` : ""}</td>
                         <td className="tabular-nums">{s.completed}</td>
                         <td className="tabular-nums">{s.onTimePct === null ? "–" : `${s.onTimePct}%`}</td>

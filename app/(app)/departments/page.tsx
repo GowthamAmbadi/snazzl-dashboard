@@ -49,11 +49,11 @@ export default async function DepartmentsPage() {
                   const recent = dt.filter((t) => t.status !== "done" || (t.completed_at ?? "").slice(0, 10) >= monday);
                   const open = dt.filter((t) => t.status !== "done");
                   const overdue = open.filter((t) => isOverdue(t, today)).length;
-                  const headId = members.find((m) => m.department_id === d.id && m.is_head)?.user_id;
+                  const heads = members.filter((m) => m.department_id === d.id && m.is_head).map((m) => displayName(people.byId.get(m.user_id))).sort();
                   return (
                     <tr key={d.id} className="hover:bg-slate-50">
                       <td className="px-5 py-3"><Link href={`/departments/${d.slug}`} className="font-medium text-slate-900 hover:text-accent-700">{d.name}</Link></td>
-                      <td className="px-3 py-3 text-slate-600">{headId ? displayName(people.byId.get(headId)) : <span className="text-slate-400">Not set</span>}</td>
+                      <td className="px-3 py-3 text-slate-600">{heads.length ? heads.join(", ") : <span className="text-slate-400">Not set</span>}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{members.filter((m) => m.department_id === d.id).length}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{open.length}</td>
                       <td className={`px-3 py-3 text-right tabular-nums ${overdue ? "font-medium text-red-600" : "text-slate-400"}`}>{overdue}</td>

@@ -76,11 +76,22 @@ export async function renameDepartment(_: ActionState, form: FormData): Promise<
   return done("Saved.");
 }
 
+/** Adds a head to a department (a department can have several). */
 export async function setDepartmentHead(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = optStr(form, "user_id");
+  if (!user) return { error: "Choose a person to make head." };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("set_department_head", { p_department: str(form, "department_id"), p_user: optStr(form, "user_id") });
+  const { error } = await supabase.rpc("set_department_head", { p_department: str(form, "department_id"), p_user: user });
   if (error) return { error: friendlyError(error) };
-  return done("Head updated.");
+  return done("Head added.");
+}
+
+/** Removes head powers; the person stays in the department. */
+export async function removeDepartmentHead(_: ActionState, form: FormData): Promise<ActionState> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_department_head", { p_department: str(form, "department_id"), p_user: str(form, "user_id") });
+  if (error) return { error: friendlyError(error) };
+  return done("Head removed.");
 }
 
 // ---------- Invitations ----------
@@ -89,6 +100,8 @@ const inviteSchema = z.object({
   full_name: z.string().max(120).default(""),
   department_id: z.uuid().nullable(),
   is_head: z.boolean(),
+  department_ids: z.array(z.uuid()).default([]),
+  head_department_ids: z.array(z.uuid()).default([]),
   roles: z.array(z.literal("finance")),
   make_super_admin: z.boolean(),
 });
@@ -114,10 +127,13 @@ async function insertInvites(rows: z.input<typeof inviteSchema>[]): Promise<Acti
   }
   for (const r of parsed.data.filter((x) => known.has(x.email))) {
     const uid = known.get(r.email)!;
-    if (r.department_id) {
-      const { error } = await supabase.from("department_members").upsert({ user_id: uid, department_id: r.department_id }, { onConflict: "user_id,department_id" });
+    const depts = [...new Set([...r.department_ids, ...(r.department_id ? [r.department_id] : [])])];
+    for (const dept of depts) {
+      const { error } = await supabase.from("department_members").upsert({ user_id: uid, department_id: dept }, { onConflict: "user_id,department_id" });
       if (error) return { error: friendlyError(error) };
-      if (r.is_head) await supabase.rpc("set_department_head", { p_department: r.department_id, p_user: uid });
+      if (r.head_department_ids.includes(dept) || (dept === r.department_id && r.is_head)) {
+        await supabase.rpc("set_department_head", { p_department: dept, p_user: uid });
+      }
     }
     if (r.roles.includes("finance")) await supabase.from("user_roles").upsert({ user_id: uid, role: "finance" });
   }
@@ -129,8 +145,9 @@ export async function invitePerson(_: ActionState, form: FormData): Promise<Acti
   return insertInvites([{
     email: str(form, "email"),
     full_name: str(form, "full_name"),
-    department_id: optStr(form, "department_id"),
-    is_head: form.get("is_head") === "on",
+    department_id: null,
+    is_head: false,
+    ...pickedDepartments(form),
     roles: form.get("finance") === "on" ? ["finance"] : [],
     make_super_admin: form.get("super_admin") === "on",
   }]);
@@ -159,31 +176,41 @@ export async function revokeInvite(_: ActionState, form: FormData): Promise<Acti
   return done("Invitation withdrawn.");
 }
 
+/** The department picker posts `dept` (each chosen department) and `head` (each one they head). */
+function pickedDepartments(form: FormData) {
+  const ids = (key: string) => [...new Set(form.getAll(key).map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))];
+  const department_ids = ids("dept");
+  return { department_ids, head_department_ids: ids("head").filter((h) => department_ids.includes(h)) };
+}
+
 // ---------- People ----------
 export async function updatePersonAccess(_: ActionState, form: FormData): Promise<ActionState> {
   const userId = str(form, "user_id");
-  const departmentId = optStr(form, "department_id");
+  const { department_ids: want, head_department_ids: wantHead } = pickedDepartments(form);
   const supabase = await createClient();
 
-  // Department (one primary department per person).
+  // Departments: a person may belong to several, and head any of them.
   const { data: current } = await supabase.from("department_members").select("department_id, is_head").eq("user_id", userId);
-  const keep = (current ?? []).find((m) => m.department_id === departmentId);
   for (const m of current ?? []) {
-    if (m.department_id !== departmentId) {
+    if (!want.includes(m.department_id)) {
       const { error } = await supabase.from("department_members").delete().eq("user_id", userId).eq("department_id", m.department_id);
       if (error) return { error: friendlyError(error) };
     }
   }
-  if (departmentId && !keep) {
-    const { error } = await supabase.from("department_members").insert({ user_id: userId, department_id: departmentId });
-    if (error) return { error: friendlyError(error) };
-  }
-  const wantHead = form.get("is_head") === "on";
-  if (departmentId && wantHead !== Boolean(keep?.is_head)) {
-    const { error } = wantHead
-      ? await supabase.rpc("set_department_head", { p_department: departmentId, p_user: userId })
-      : await supabase.from("department_members").update({ is_head: false }).eq("user_id", userId).eq("department_id", departmentId);
-    if (error) return { error: friendlyError(error) };
+  for (const dept of want) {
+    const cur = (current ?? []).find((m) => m.department_id === dept);
+    const head = wantHead.includes(dept);
+    if (head && !cur?.is_head) {
+      // Makes them a head (adding them if needed); other heads of the department stay.
+      const { error } = await supabase.rpc("set_department_head", { p_department: dept, p_user: userId });
+      if (error) return { error: friendlyError(error) };
+    } else if (!cur) {
+      const { error } = await supabase.from("department_members").insert({ user_id: userId, department_id: dept });
+      if (error) return { error: friendlyError(error) };
+    } else if (!head && cur.is_head) {
+      const { error } = await supabase.from("department_members").update({ is_head: false }).eq("user_id", userId).eq("department_id", dept);
+      if (error) return { error: friendlyError(error) };
+    }
   }
 
   // Finance role.

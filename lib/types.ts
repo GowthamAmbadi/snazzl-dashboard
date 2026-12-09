@@ -99,6 +99,8 @@ export interface Invitation {
   full_name: string;
   department_id: string | null;
   is_head: boolean;
+  department_ids: string[];
+  head_department_ids: string[];
   roles: string[];
   make_super_admin: boolean;
   created_at: string;

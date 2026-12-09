@@ -156,14 +156,22 @@ describe("departments and people", () => {
     expect(await as(db, u.admin).rows(`select * from user_roles`)).toHaveLength(2);
   });
 
-  it("Super Admin makes a head; only one head per department", async () => {
+  it("Super Admin makes heads; a department can have several, and removing one keeps the others", async () => {
     const admin = as(db, u.admin);
+    const heads = async () => (await asOwner<{ user_id: string }>(db,
+      `select user_id from department_members where department_id = $1 and is_head order by user_id`, [d.ops])).map((r) => r.user_id).sort();
     await admin.rows(`select public.set_department_head($1, $2)`, [d.ops, u.opsMember]);
-    expect(await asOwner(db, `select user_id from department_members where department_id = $1 and is_head`, [d.ops]))
-      .toEqual([{ user_id: u.opsMember }]);
-    await denied(() => asOwner(db,
-      `insert into department_members (user_id, department_id, is_head) values ($1, $2, true)`, [u.admin, d.ops]));
-    await admin.rows(`select public.set_department_head($1, null)`, [d.ops]);
+    expect(await heads()).toEqual([u.opsMember]);
+    await admin.rows(`select public.set_department_head($1, $2)`, [d.ops, u.admin]);
+    expect(await heads()).toEqual([u.opsMember, u.admin].sort());
+    await denied(() => as(db, u.opsMember).rows(`select public.set_department_head($1, $2)`, [d.ops, u.opsMember]));
+    await denied(() => as(db, u.opsMember).rows(`select public.remove_department_head($1, $2)`, [d.ops, u.admin]));
+    await admin.rows(`select public.remove_department_head($1, $2)`, [d.ops, u.admin]);
+    expect(await heads()).toEqual([u.opsMember]);
+    // The removed head is still a member of the department.
+    expect(await asOwner(db, `select 1 from department_members where department_id = $1 and user_id = $2`, [d.ops, u.admin])).toHaveLength(1);
+    await admin.rows(`select public.remove_department_head($1, $2)`, [d.ops, u.opsMember]);
+    await asOwner(db, `delete from department_members where department_id = $1 and user_id = $2`, [d.ops, u.admin]);
   });
 
   it("the last Super Admin cannot be removed", async () => {
@@ -336,11 +344,13 @@ describe("RPCs", () => {
     expect(s[0].company_domain).toBe("snazzl.in");
   });
 
-  it("inviting a new head replaces the previous head", async () => {
+  it("inviting a new head adds a second head; the existing head keeps their powers", async () => {
+    const before = await as(db, u.mktHead).rows(`select id from tasks`);
     const newHead = await createUser(db, { email: "newmh@snazzl.in", department: d.mkt, head: true });
-    const heads = await asOwner<{ user_id: string }>(db,
-      `select user_id from department_members where department_id = $1 and is_head`, [d.mkt]);
-    expect(heads).toEqual([{ user_id: newHead }]);
-    expect(await as(db, u.mktHead).rows(`select * from tasks`)).toHaveLength(0);
+    const heads = (await asOwner<{ user_id: string }>(db,
+      `select user_id from department_members where department_id = $1 and is_head`, [d.mkt])).map((r) => r.user_id).sort();
+    expect(heads).toEqual([u.mktHead, newHead].sort());
+    expect(await as(db, u.mktHead).rows(`select id from tasks`)).toHaveLength(before.length);
+    expect(await as(db, newHead).rows(`select id from tasks`)).toHaveLength(before.length);
   });
 });

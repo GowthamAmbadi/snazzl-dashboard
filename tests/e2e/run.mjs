@@ -48,7 +48,8 @@ await cleanup(); // leftovers from an interrupted run
 
 const { data: depts } = await admin.from("departments").select("id, slug, name");
 const dept = (slug) => depts.find((x) => x.slug === slug);
-// Never displace a real department head: test heads are only created where none exists.
+// Test heads are only created where no real head exists, so real heads never get test
+// notifications (departments may have several heads, so a test head would sit beside them).
 {
   const headDepts = ROLES.filter((r) => r.head).map((r) => dept(r.dept)?.id);
   const { data: realHeads } = await admin.from("department_members").select("department_id").eq("is_head", true).in("department_id", headDepts);
@@ -203,7 +204,7 @@ try {
   await check("People & access: invite a company address", async () => {
     await pg.goto(`${BASE}/admin/users`);
     await pg.fill("#inv-email", emailFor("invitee", D));
-    await pg.selectOption("#inv-dept", { label: "Operations" });
+    await pg.locator('form:has(#inv-email) label:has-text("Operations") input[name="dept"]').check();
     await pg.click('form:has(#inv-email) button[type=submit]');
     await expectStatus(pg, "1 invited");
     await pg.getByText(emailFor("invitee", D)).first().waitFor();

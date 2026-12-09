@@ -76,8 +76,11 @@ export default async function OverviewPage() {
   ];
 
   // People performance this month (Super Admin and heads only).
-  const scopePeople = lk.members.filter((m) => scopeIds.has(m.department_id)).map((m) => ({ m, p: lk.people.byId.get(m.user_id) }))
-    .filter((x) => x.p?.active).map(({ m, p }) => ({ person: p!, dept: lk.deptName[m.department_id], s: statsFor(p!.id, people.done, people.open) }))
+  // One line per person, listing every department of theirs in scope (people can be in several).
+  const scopeDepts = new Map<string, string[]>();
+  for (const m of lk.members) if (scopeIds.has(m.department_id)) scopeDepts.set(m.user_id, [...(scopeDepts.get(m.user_id) ?? []), lk.deptName[m.department_id]]);
+  const scopePeople = [...scopeDepts.entries()].map(([uid, names]) => ({ names, p: lk.people.byId.get(uid) }))
+    .filter((x) => x.p?.active).map(({ names, p }) => ({ person: p!, dept: names.join(", "), s: statsFor(p!.id, people.done, people.open) }))
     .filter((x) => x.s.completed > 0).sort((a, b) => b.s.completed - a.s.completed).slice(0, 5);
 
   const deptStatus = (openN: number, od: number) => (od === 0 ? { tone: "accent" as const, label: "On track" } : od / Math.max(1, openN) > 0.2 ? { tone: "orange" as const, label: "At risk" } : { tone: "slate" as const, label: "Watch" });

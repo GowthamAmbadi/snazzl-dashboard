@@ -30,8 +30,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   if (viewer.isFinance) roles.push("Finance");
   if (!roles.length) {
-    const dept = viewer.departments.find((d) => viewer.memberships.some((m) => m.department_id === d.id));
-    roles.push(dept ? dept.name : "Team member");
+    const depts = viewer.departments.filter((d) => viewer.memberships.some((m) => m.department_id === d.id)).map((d) => d.name);
+    roles.push(depts.length ? depts.join(", ") : "Team member");
   }
 
   return (
