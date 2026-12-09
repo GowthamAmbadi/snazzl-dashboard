@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: { bodySizeLimit: "2mb" },
+    // Keep visited pages in the browser for 30 s so switching back to a tab is instant.
+    // Any save (server action) refreshes them straight away.
+    staleTimes: { dynamic: 30 },
   },
 };
 

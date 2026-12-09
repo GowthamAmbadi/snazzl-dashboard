@@ -5,18 +5,20 @@ import { navFor } from "@/lib/nav";
 import { displayName, getViewer, isHead } from "@/lib/viewer";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const viewer = await getViewer();
+  const supabase = await createClient();
+  // Viewer and unread count in parallel: one round trip to the database instead of two.
+  const [viewer, unread] = await Promise.all([
+    getViewer(),
+    supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
+  ]);
   if (!viewer) {
     // Signed in with Supabase but no profile: not invited (or the account was removed).
-    const supabase = await createClient();
     const { data } = await supabase.auth.getClaims();
     if (data?.claims?.sub) redirect("/login?error=not_invited");
     redirect("/login");
   }
   if (!viewer.profile.active) redirect("/login?error=inactive");
-
-  const supabase = await createClient();
-  const { count } = await supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
+  const count = unread.count;
 
   const roles: string[] = [];
   if (viewer.isSuperAdmin) roles.push("Super Admin");
