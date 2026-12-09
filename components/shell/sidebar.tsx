@@ -68,11 +68,13 @@ export function AppShell({
         ))}
       </div>
       <div className="mt-4 flex items-center gap-2.5 border-t border-slate-100 px-1 pt-4">
-        <Avatar name={user.name} url={user.avatar} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
-          <p className="truncate text-xs text-slate-500">{user.roleLabel}</p>
-        </div>
+        <Link href="/profile" className="-m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 hover:bg-slate-50" title="My profile">
+          <Avatar name={user.name} url={user.avatar} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
+            <p className="truncate text-xs text-slate-500">{user.roleLabel}</p>
+          </div>
+        </Link>
         <form action="/auth/signout" method="post">
           <button className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Sign out" title="Sign out">
             <LogOut className="h-4 w-4" />

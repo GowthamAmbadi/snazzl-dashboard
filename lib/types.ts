@@ -23,6 +23,10 @@ export interface Profile {
   is_super_admin: boolean;
   active: boolean;
   created_at: string;
+  job_title: string;
+  work_phone: string;
+  bio: string;
+  profile_completed_at: string | null;
 }
 
 export interface DepartmentMember {

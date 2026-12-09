@@ -18,6 +18,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     redirect("/login");
   }
   if (!viewer.profile.active) redirect("/login?error=inactive");
+  // First sign-in: fill in the profile once before using the app.
+  if (!viewer.profile.profile_completed_at) redirect("/welcome");
   const count = unread.count;
 
   const roles: string[] = [];
