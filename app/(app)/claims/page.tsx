@@ -9,7 +9,7 @@ import { ClaimForm } from "@/components/money/claim-form";
 import { WithdrawButton } from "@/components/money/expense-actions";
 import { ExpenseStatusBadge } from "@/components/money/expense-status";
 import { formatDate, formatINR, todayIST } from "@/lib/format";
-import type { Category, Expense } from "@/lib/money";
+import { COMPANY_LABEL, type Category, type Expense } from "@/lib/money";
 import { getProjects } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { requireViewer } from "@/lib/viewer";
@@ -57,7 +57,7 @@ export default async function ClaimsPage() {
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-slate-900">{c.payee}</p>
-                      <p className="text-xs text-slate-500">{formatDate(c.expense_date)} · {catName.get(c.category_id)} · {deptName.get(c.department_id)}{c.note ? ` · ${c.note}` : ""}</p>
+                      <p className="text-xs text-slate-500">{formatDate(c.expense_date)} · {catName.get(c.category_id)} · {c.department_id ? deptName.get(c.department_id) : COMPANY_LABEL}{c.note ? ` · ${c.note}` : ""}</p>
                     </div>
                     <span className="text-sm font-semibold tabular-nums text-slate-900">{formatINR(c.amount)}</span>
                     <ExpenseStatusBadge status={c.status} />

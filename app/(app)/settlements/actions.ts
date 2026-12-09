@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { friendlyError, optStr, str, type ActionState } from "@/lib/actions";
-import { RECEIPT_MAX_BYTES, RECEIPT_TYPES } from "@/lib/money";
+import { COMPANY_KEY, RECEIPT_MAX_BYTES, RECEIPT_TYPES } from "@/lib/money";
 
 type Supa = Awaited<ReturnType<typeof createClient>>;
 const refresh = () => revalidatePath("/", "layout");
@@ -119,9 +119,12 @@ export async function enterPastPayments(_: ActionState, form: FormData): Promise
   if (!raw.length) return { error: "Add at least one payment." };
   const rows = [];
   for (const [i, r] of raw.entries()) {
-    const p = claimSchema.safeParse({ ...r, amount: (r.amount ?? "").replace(/,/g, ""), project_id: r.project_id || null, note: r.note ?? "" });
+    // "Company-wide" (no department) is allowed here: only Finance and the Super Admin use this form.
+    const companyWide = r.department_id === COMPANY_KEY;
+    const p = claimSchema.safeParse({ ...r, amount: (r.amount ?? "").replace(/,/g, ""), project_id: companyWide ? null : r.project_id || null, note: r.note ?? "",
+      department_id: companyWide ? "00000000-0000-4000-8000-000000000000" : r.department_id });
     if (!p.success) return { error: `Row ${i + 1}: ${p.error.issues[0]?.message}` };
-    rows.push({ ...p.data, status: "paid" as const });
+    rows.push({ ...p.data, department_id: companyWide ? null : p.data.department_id, status: "paid" as const });
   }
   const supabase = await createClient();
   const { error } = await supabase.from("expenses").insert(rows);
@@ -163,7 +166,7 @@ export async function saveCategory(_: ActionState, form: FormData): Promise<Acti
 export async function saveBudgets(_: ActionState, form: FormData): Promise<ActionState> {
   const month = str(form, "month");
   if (!/^\d{4}-\d{2}-01$/.test(month)) return { error: "Choose a month." };
-  let rows: { department_id: string; project_id: string | null; amount: string }[];
+  let rows: { department_id: string | null; project_id: string | null; amount: string }[];
   try { rows = JSON.parse(str(form, "rows") || "[]"); } catch { return { error: "Could not read the budgets." }; }
   const supabase = await createClient();
   const { data: existing } = await supabase.from("budgets").select("id, department_id, project_id").eq("month", month);

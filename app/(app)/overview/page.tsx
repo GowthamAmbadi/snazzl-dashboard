@@ -53,8 +53,9 @@ export default async function OverviewPage() {
   const doneWeek = tasks.filter((t) => t.status === "done" && (t.completed_at ?? "").slice(0, 10) >= monday).length;
   const onTarget = kpis.filter((k) => k.status === "on_track").length;
   const money = ((expenses ?? []) as Pick<Expense, "amount" | "status" | "expense_date" | "department_id">[])
-    .filter((e) => scopeIds.has(e.department_id)).map((e) => ({ ...e, amount: Number(e.amount) }));
-  const bud = (budgets ?? []).filter((b) => scopeIds.has(b.department_id));
+    // Company-wide costs (no department) are returned only to the Super Admin and Finance, so they count here too.
+    .filter((e) => e.department_id === null || scopeIds.has(e.department_id)).map((e) => ({ ...e, amount: Number(e.amount) }));
+  const bud = (budgets ?? []).filter((b) => b.department_id === null || scopeIds.has(b.department_id));
   const months = Array.from({ length: 6 }, (_, i) => addMonths(firstMonth, i));
   const series = months.map((m) => ({
     month: monthName.format(new Date(m + "T00:00:00Z")),

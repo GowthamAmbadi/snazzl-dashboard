@@ -3,7 +3,7 @@ import { useState } from "react";
 import { saveBudgets } from "@/app/(app)/settlements/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 
-export interface BudgetLine { department_id: string; project_id: string | null; label: string; indent?: boolean; amount: number | null }
+export interface BudgetLine { department_id: string | null; project_id: string | null; label: string; indent?: boolean; amount: number | null }
 
 /** Super Admin: monthly budgets per department (and Technology projects). Blank removes. */
 export function BudgetGrid({ month, lines }: { month: string; lines: BudgetLine[] }) {

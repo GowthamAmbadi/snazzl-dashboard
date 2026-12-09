@@ -17,7 +17,7 @@ import { ExpenseStatusBadge } from "@/components/money/expense-status";
 import { PastPaymentsForm } from "@/components/money/past-payments-form";
 import { CategoryRow, NewCategoryForm } from "@/components/money/settlement-forms";
 import { formatDate, formatINR, todayIST } from "@/lib/format";
-import { addMonths, isSpent, monthEnd, monthLabel, monthStart, sumBy, usageLevel, type Budget, type Category, type Expense, type Period } from "@/lib/money";
+import { addMonths, COMPANY_KEY, COMPANY_LABEL, isSpent, monthEnd, monthLabel, monthStart, sumBy, usageLevel, type Budget, type Category, type Expense, type Period } from "@/lib/money";
 import { getMembers, getPeople, getProjects } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { displayName, isHead, requireViewer } from "@/lib/viewer";
@@ -48,7 +48,14 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   const today = todayIST();
   const thisMonth = monthStart(today);
   const month = sp.month && /^\d{4}-\d{2}/.test(sp.month) ? monthStart(sp.month) : thisMonth;
-  const scope = moneyMgr ? v.departments : v.departments.filter((d) => v.headOf.includes(d.id));
+  // The rows of the budget: each department the viewer may see, plus "Company-wide" (costs with
+  // no department) for Finance and the Super Admin. `id` is null for Company-wide.
+  type Unit = { id: string | null; slug: string; name: string; uses_projects: boolean };
+  const scope: Unit[] = [
+    ...(moneyMgr ? v.departments : v.departments.filter((d) => v.headOf.includes(d.id)))
+      .map((d) => ({ id: d.id, slug: d.slug, name: d.name, uses_projects: d.uses_projects })),
+    ...(moneyMgr ? [{ id: null, slug: COMPANY_KEY, name: COMPANY_LABEL, uses_projects: false }] : []),
+  ];
   const dept = scope.find((d) => d.slug === sp.dept);
   const status = ["submitted", "approved", "paid", "rejected"].includes(sp.status ?? "") ? sp.status : undefined;
 
@@ -71,7 +78,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   const allExpenses = ((expenseRows ?? []) as Expense[]).map((e) => ({ ...e, amount: Number(e.amount) }));
   const categories = (cats ?? []) as Category[];
   const catName = new Map(categories.map((c) => [c.id, c.name]));
-  const deptName = new Map(v.departments.map((d) => [d.id, d.name]));
+  const deptName = new Map<string | null, string>([...v.departments.map((d) => [d.id, d.name] as const), [null, COMPANY_LABEL]]);
   const projName = new Map(projects.map((p) => [p.id, p.name]));
   const closedPeriods = (periods ?? []) as Period[];
   const isLocked = (date: string) => closedPeriods.some((p) => p.start_date <= date && p.end_date >= date);
@@ -90,7 +97,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
     ? { budgets: allBudgets.filter((b) => b.month <= thisMonth), expenses: allExpenses }
     : { budgets: allBudgets.filter((b) => b.month === month), expenses: allExpenses.filter((e) => e.expense_date >= month && e.expense_date <= monthEnd(month)) };
 
-  const summary = (departmentId: string) => {
+  const summary = (departmentId: string | null) => {
     const planned = inPeriod.budgets.filter((b) => b.department_id === departmentId && !b.project_id).reduce((s, b) => s + b.amount, 0);
     const mine = inPeriod.expenses.filter((e) => e.department_id === departmentId);
     const spent = mine.filter(isSpent).reduce((s, e) => s + e.amount, 0);
@@ -100,7 +107,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   };
   const rows = scope.map((d) => ({ dept: d, ...summary(d.id) }));
   const shown = dept ? rows.filter((r) => r.dept.id === dept.id) : rows;
-  const scopeIds = new Set(shown.map((r) => r.dept.id));
+  const scopeIds = new Set<string | null>(shown.map((r) => r.dept.id));
   const tot = shown.reduce((a, r) => ({ planned: a.planned + r.planned, spent: a.spent + r.spent, pending: a.pending + r.pending, toPay: a.toPay + r.toPay }), { planned: 0, spent: 0, pending: 0, toPay: 0 });
   const scoped = inPeriod.expenses.filter((e) => scopeIds.has(e.department_id));
   const byCat = [...sumBy(scoped.filter(isSpent), (e) => e.category_id, (e) => e.amount).entries()]
@@ -121,23 +128,26 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   }));
   const periodLabel = overall ? (dataMonths[0] ? `Since ${monthLabel(dataMonths[0])}` : "All time") : monthLabel(month);
 
-  const deptProjects = dept ? projects.filter((p) => p.department_id === dept.id && p.status !== "archived") : [];
+  const deptProjects = dept?.id ? projects.filter((p) => p.department_id === dept.id && p.status !== "archived") : [];
   const monthBudgets = allBudgets.filter((b) => b.month === month);
-  const lines: BudgetLine[] = v.isSuperAdmin && !overall ? v.departments.flatMap((d) => [
-    { department_id: d.id, project_id: null, label: d.name, amount: monthBudgets.find((b) => b.department_id === d.id && !b.project_id)?.amount ?? null },
-    ...(d.uses_projects ? projects.filter((p) => p.department_id === d.id && p.status === "active").map((p) => ({
-      department_id: d.id, project_id: p.id, label: p.name, indent: true, amount: monthBudgets.find((b) => b.project_id === p.id)?.amount ?? null,
-    })) : []),
-  ]) : [];
+  const lines: BudgetLine[] = v.isSuperAdmin && !overall ? [
+    ...v.departments.flatMap((d): BudgetLine[] => [
+      { department_id: d.id, project_id: null, label: d.name, amount: monthBudgets.find((b) => b.department_id === d.id && !b.project_id)?.amount ?? null },
+      ...(d.uses_projects ? projects.filter((p) => p.department_id === d.id && p.status === "active").map((p) => ({
+        department_id: d.id, project_id: p.id, label: p.name, indent: true, amount: monthBudgets.find((b) => b.project_id === p.id)?.amount ?? null,
+      })) : []),
+    ]),
+    { department_id: null, project_id: null, label: `${COMPANY_LABEL} (rent, bills, no department)`, amount: monthBudgets.find((b) => b.department_id === null && !b.project_id)?.amount ?? null },
+  ] : [];
 
   // The expense list: what the viewer may see in this period, filtered by status.
   const list = scoped.filter((e) => !status || e.status === status);
   const listShown = list.slice(0, LIST_LIMIT);
   // Who may approve: not your own; heads not another head's (incl. their own); Super Admin all.
   const canDecide = (e: Expense) => e.status === "submitted" && e.submitted_by !== v.id && (v.isSuperAdmin ||
-    (v.headOf.includes(e.department_id) && !members.some((m) => m.user_id === e.submitted_by && m.department_id === e.department_id && m.is_head)));
+    (!!e.department_id && v.headOf.includes(e.department_id) && !members.some((m) => m.user_id === e.submitted_by && m.department_id === e.department_id && m.is_head)));
   const statusTabs = [{ v: undefined, l: "All" }, { v: "submitted", l: "Awaiting approval" }, { v: "approved", l: "Approved, to pay" }, { v: "paid", l: "Paid" }, { v: "rejected", l: "Rejected" }];
-  const exportHref = `/api/export/settlements?start=${overall ? "2000-01-01" : month}&end=${overall ? "2100-12-31" : monthEnd(month)}${dept ? `&dept=${dept.id}` : ""}`;
+  const exportHref = `/api/export/settlements?start=${overall ? "2000-01-01" : month}&end=${overall ? "2100-12-31" : monthEnd(month)}${dept ? `&dept=${dept.id ?? COMPANY_KEY}` : ""}`;
 
   return (
     <>
@@ -153,7 +163,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
           {moneyMgr && <a href={exportHref} className={buttonClass("secondary", "lg")}><Download className="h-4 w-4" />Export CSV</a>}
           {moneyMgr ? (
             <SlideOver label="Add expense" size="lg" title="Add expenses" description="Payments already made, recorded directly as Paid. Enter adds a row. To claim money back for yourself, use My claims.">
-              <PastPaymentsForm departments={v.departments.map((d) => ({ id: d.id, name: d.name }))} categories={categories.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }))} today={today} />
+              <PastPaymentsForm departments={[{ id: COMPANY_KEY, name: COMPANY_LABEL }, ...v.departments.map((d) => ({ id: d.id, name: d.name }))]} categories={categories.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }))} today={today} />
             </SlideOver>
           ) : <LinkButton href="/claims" size="lg">Add expense</LinkButton>}
         </>} />
@@ -192,7 +202,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
                 const st = STATUS[usageLevel(r.spent, r.planned)];
                 return (
                   <tr key={r.dept.id}>
-                    <td><Link href={href({ dept: r.dept.slug })} className="font-medium text-accent-700 underline decoration-accent-200 underline-offset-4 hover:decoration-accent-600">{r.dept.name}</Link></td>
+                    <td><Link href={href({ dept: r.dept.slug })} className="font-medium text-accent-700 underline decoration-accent-200 underline-offset-4 hover:decoration-accent-600">{r.dept.name}</Link>{r.dept.id === null && <span className="block text-xs text-slate-500">Rent, bills, costs with no department</span>}</td>
                     <td className="tabular-nums">{r.planned ? formatINR(r.planned) : <span className="text-slate-400">Not set</span>}</td>
                     <td className="tabular-nums">{formatINR(r.spent)}</td>
                     <td className={`tabular-nums ${r.remaining < 0 ? "font-medium text-red-600" : ""}`}>{r.planned ? formatINR(r.remaining) : "–"}</td>

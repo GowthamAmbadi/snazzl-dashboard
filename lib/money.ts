@@ -8,7 +8,8 @@ export interface Expense {
   amount: number;
   expense_date: string;
   category_id: string;
-  department_id: string;
+  /** null = a company-wide cost (rent, electricity…): visible to Finance and the Super Admin only. */
+  department_id: string | null;
   project_id: string | null;
   payee: string;
   note: string;
@@ -26,7 +27,7 @@ export interface Expense {
 }
 
 export interface Category { id: string; name: string; is_salary: boolean; active: boolean; sort_order: number }
-export interface Budget { id: string; department_id: string; project_id: string | null; month: string; amount: number }
+export interface Budget { id: string; department_id: string | null; project_id: string | null; month: string; amount: number }
 export interface Period { id: string; kind: "week" | "month"; start_date: string; end_date: string; closed_at: string; closed_by: string | null }
 
 export const STATUS_LABEL: Record<ExpenseStatus, string> = {
@@ -75,3 +76,7 @@ export function usageLevel(spent: number, planned: number): "none" | "ok" | "war
 
 export const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"];
 export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Company-wide costs have no department. In forms and URLs they use this key. */
+export const COMPANY_KEY = "company";
+export const COMPANY_LABEL = "Company-wide";
