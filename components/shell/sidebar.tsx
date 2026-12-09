@@ -1,4 +1,5 @@
 "use client";
+import { LogoMark } from "@/components/brand/logo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -35,7 +36,7 @@ export function AppShell({
   const nav = (inDrawer: boolean) => (
     <nav className="flex h-full flex-col px-3.5 py-6">
       <div className="mb-5 flex items-center justify-between px-3">
-        <Link href="/" className="text-xl font-semibold tracking-tight text-slate-900">snazzl</Link>
+        <Link href="/" className="flex items-center gap-2 text-xl font-semibold tracking-tight text-slate-900" aria-label="Snazzl home"><LogoMark bold className="h-8" /><span>snazzl</span></Link>
         {!inDrawer && <Link href="/notifications" className="relative rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
           <Bell className="h-[18px] w-[18px]" />
           {unread > 0 && (
@@ -90,7 +91,7 @@ export function AppShell({
           <button onClick={() => setOpen(true)} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-lg font-semibold tracking-tight text-slate-900">snazzl</span>
+          <span className="flex items-center gap-1.5 text-lg font-semibold tracking-tight text-slate-900"><LogoMark bold className="h-7" />snazzl</span>
           <Link href="/notifications" className="relative ml-auto rounded-lg p-1.5 text-slate-500" aria-label="Notifications">
             <Bell className="h-5 w-5" />
             {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent-600" />}

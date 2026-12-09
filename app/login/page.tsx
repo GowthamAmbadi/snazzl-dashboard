@@ -1,3 +1,4 @@
+import { LogoMark } from "@/components/brand/logo";
 import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/viewer";
 import { env } from "@/lib/env";
@@ -24,7 +25,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white px-9 py-12 text-center">
-        <p className="text-2xl font-semibold tracking-tight text-slate-900">snazzl</p>
+        <LogoMark className="mx-auto h-20 text-slate-900" />
+        <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900">snazzl</p>
         <h1 className="mt-4 text-lg font-semibold text-slate-900">Sign in to your workspace</h1>
         {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-left text-sm text-red-700">{error}</p>}
         {!configured ? (
