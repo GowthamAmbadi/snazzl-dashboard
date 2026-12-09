@@ -368,7 +368,7 @@ try {
   await check("Super Admin lands on Overview with all sections", async () => {
     await pg.goto(`${BASE}/`);
     await pg.waitForURL(/\/overview/);
-    for (const t of ["KPIs on target", "Departments", "Upcoming meets", "Overdue tasks", "Budget: planned vs spent", "Settlements", "People performance"]) await pg.getByText(t, { exact: false }).first().waitFor();
+    for (const t of ["KPIs on target", "Departments", "Upcoming meets", "Overdue tasks", "Budget: planned vs spent", "Spending", "People performance"]) await pg.getByText(t, { exact: false }).first().waitFor();
     await pg.getByText("E2E Build cart page").first().waitFor();
   }, pg);
   await shot(pg, "20-admin-overview");
@@ -594,7 +594,7 @@ try {
     assert(other.status() === 404, `other member got ${other.status()}`);
   }, pg);
   await check("Member cannot open Settlements, Budget or People", async () => {
-    await pg.goto(`${BASE}/settlements`); assert(pg.url().includes("/claims"), `settlements -> ${pg.url()}`);
+    await pg.goto(`${BASE}/settlements`); assert(pg.url().includes("/my-day"), `settlements -> ${pg.url()}`);
     await pg.goto(`${BASE}/budget`); assert(pg.url().includes("/my-day"), `budget -> ${pg.url()}`);
     await pg.goto(`${BASE}/people`); assert(pg.url().includes("/my-day"), `people -> ${pg.url()}`);
   }, pg);
@@ -603,7 +603,7 @@ try {
   const MH = await login("mkthead");
   pg = MH.page;
   await check("Head approves the claim; budget 80% alert arrives", async () => {
-    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    await pg.goto(`${BASE}/budget?month=${tm}`);
     const row = pg.locator("tr", { hasText: "E2E Cab to client" });
     await row.getByRole("button", { name: "Approve" }).click();
     await row.getByText("Approved", { exact: true }).waitFor();
@@ -626,7 +626,7 @@ try {
   }, pg);
   pg = H.page; // Tech head
   await check("Head rejects with a reason", async () => {
-    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    await pg.goto(`${BASE}/budget?month=${tm}`);
     const row = pg.locator("tr", { hasText: "E2E Figma seat" });
     await row.getByRole("button", { name: "Reject" }).click();
     await row.getByLabel("Reason for rejecting").fill("Use the team licence");
@@ -642,7 +642,7 @@ try {
     await pg.fill("#cf-payee", "E2E Head taxi");
     await pg.getByRole("dialog").getByRole("button", { name: "Submit claim" }).click();
     await expectStatus(pg, "Claim submitted for approval.");
-    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    await pg.goto(`${BASE}/budget?month=${tm}`);
     const row = pg.locator("tr", { hasText: "E2E Head taxi" });
     await row.getByText("another approver decides").waitFor();
     assert(await row.getByRole("button", { name: "Approve" }).count() === 0, "approve offered on own claim");
@@ -661,14 +661,14 @@ try {
   console.log("\nPhase 3: Finance");
   pg = F.page;
   await check("Finance marks the approved claim paid", async () => {
-    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    await pg.goto(`${BASE}/budget?month=${tm}`);
     const row = pg.locator("tr", { hasText: "E2E Cab to client" });
     await row.getByLabel("Payment reference").fill("UTR-E2E-1");
     await row.getByRole("button", { name: "Mark paid" }).click();
     await row.getByText("Ref UTR-E2E-1").waitFor();
   }, pg);
   await check("Finance enters a past salary payment (fast entry)", async () => {
-    await openPanel(pg, "Enter past payments");
+    await openPanel(pg, "Add expense");
     const r0 = pg.locator("table").filter({ has: pg.locator('input[aria-label="Paid to"]') }).locator("tbody tr").first();
     await r0.locator('input[aria-label="Date"]').fill(tmDay);
     await r0.locator('select[aria-label="Department"]').selectOption({ label: "Technology" });
@@ -687,7 +687,7 @@ try {
   await shot(pg, "32-finance-settlements");
   pg = H.page;
   await check("Technology head never sees the salary record", async () => {
-    await pg.goto(`${BASE}/settlements?kind=month&date=${tm}`);
+    await pg.goto(`${BASE}/budget?month=${tm}`);
     await pg.getByText("E2E Head taxi").first().waitFor();
     assert(await pg.getByText("E2E Salary Dev One").count() === 0, "salary visible");
     const res = await pg.request.get(`${BASE}/api/export/settlements?start=${tm}&end=${tm.slice(0, 8)}28`);
@@ -702,6 +702,17 @@ try {
     await pg.locator(".recharts-surface").first().waitFor();
     await pg.getByRole("link", { name: "Marketing" }).first().click();
     await pg.getByText("E2E Cab to client").first().waitFor();
+    pg = H.page;
+  }, pg);
+  await check("Budget Overall view: all-time totals and the old Settlements link", async () => {
+    pg = A.page;
+    await pg.goto(`${BASE}/budget?view=overall`);
+    await pg.getByText("Department-wise, overall").waitFor();
+    await pg.getByText("Spent, all time").waitFor();
+    await pg.getByText("E2E Cab to client").first().waitFor();
+    await pg.goto(`${BASE}/settlements?status=submitted`);
+    assert(pg.url().includes("/budget?view=overall&status=submitted"), `settlements -> ${pg.url()}`);
+    assert(!(await pg.locator("nav").getByRole("link", { name: "Settlements" }).count()), "Settlements still in the sidebar");
     pg = H.page;
   }, pg);
   await shot(A.page, "33-admin-budget");
@@ -868,7 +879,7 @@ try {
     await pg.goto(`${BASE}/br/brands?person=${users.aabh.id}`);
     assert(await pg.getByText("E2E Kalki Fashion").count() === 0, "filter by person wrong");
     await pg.goto(`${BASE}/br/expenses`);
-    await pg.getByText("same records as Settlements").waitFor();
+    await pg.getByText("same records as Budget").waitFor();
   }, pg);
   await shot(pg, "43-brhead-overview");
   pg = AN.page;

@@ -35,7 +35,7 @@ export default async function OverviewPage() {
   const monday = weekStart(today);
   const now = new Date();
 
-  const [kpis, tasksAll, lk, { data: meetings }, { data: budgets }, { data: expenses }, people, projects, { data: periods }] = await Promise.all([
+  const [kpis, tasksAll, lk, { data: meetings }, { data: budgets }, { data: expenses }, people, projects] = await Promise.all([
     loadKpis(supabase),
     getTasks(supabase, { includeDone: true }),
     loadLookups(supabase, v.departments),
@@ -45,7 +45,6 @@ export default async function OverviewPage() {
     supabase.from("expenses").select("amount, status, expense_date, department_id").gte("expense_date", addMonths(firstMonth, -1)).lte("expense_date", monthEnd(thisMonth)),
     loadPeopleTasks(supabase, thisMonth, addMonths(thisMonth, 1)),
     getProjects(supabase),
-    supabase.from("settlement_periods").select("kind, start_date, end_date"),
   ]);
 
   const tasks = tasksAll.filter((t) => scopeIds.has(t.department_id));
@@ -65,15 +64,14 @@ export default async function OverviewPage() {
   const cur = series[series.length - 1];
   const activeProjects = projects.filter((p) => p.status === "active" && scopeIds.has(p.department_id));
 
-  // Settlements summary: this week, last week, this month (approved + paid), with what's still open.
+  // Spending summary: this week, last week, last month (approved + paid), and what's still waiting.
   const sum = (from: string, to: string) => money.filter((e) => isSpent(e) && e.expense_date >= from && e.expense_date <= to).reduce((s, e) => s + e.amount, 0);
-  const closed = (from: string, to: string) => (periods ?? []).some((p) => p.start_date <= from && p.end_date >= to);
   const pendingCount = money.filter((e) => e.status === "submitted" || e.status === "approved").length;
   const lastMonday = addDays(monday, -7);
   const settlementRows = [
-    { label: `This week`, detail: `${formatDayShort(monday)} to ${formatDayShort(addDays(monday, 6))}`, amount: sum(monday, addDays(monday, 6)), state: pendingCount ? `${pendingCount} pending` : "Open" },
-    { label: "Last week", detail: `${formatDayShort(lastMonday)} to ${formatDayShort(addDays(lastMonday, 6))}`, amount: sum(lastMonday, addDays(lastMonday, 6)), state: closed(lastMonday, addDays(lastMonday, 6)) ? "Closed" : "Open" },
-    { label: monthName.format(new Date(addMonths(thisMonth, -1) + "T00:00:00Z")) + " (month)", detail: "Monthly close", amount: sum(addMonths(thisMonth, -1), monthEnd(addMonths(thisMonth, -1))), state: closed(addMonths(thisMonth, -1), monthEnd(addMonths(thisMonth, -1))) ? "Closed" : "Open" },
+    { label: `This week`, detail: `${formatDayShort(monday)} to ${formatDayShort(addDays(monday, 6))}`, amount: sum(monday, addDays(monday, 6)), state: pendingCount ? `${pendingCount} waiting` : "" },
+    { label: "Last week", detail: `${formatDayShort(lastMonday)} to ${formatDayShort(addDays(lastMonday, 6))}`, amount: sum(lastMonday, addDays(lastMonday, 6)), state: "" },
+    { label: monthName.format(new Date(addMonths(thisMonth, -1) + "T00:00:00Z")) + " (month)", detail: "Last month", amount: sum(addMonths(thisMonth, -1), monthEnd(addMonths(thisMonth, -1))), state: "" },
   ];
 
   // People performance this month (Super Admin and heads only).
@@ -163,12 +161,12 @@ export default async function OverviewPage() {
           ) : <EmptyState icon={CircleCheck} compact title="Nothing overdue" />}
         </Card>
         <Card>
-          <CardHeader title="Settlements" action={<Link href="/settlements" className="text-[13px] text-accent-700 hover:underline">Settlements</Link>} />
+          <CardHeader title="Spending" description="Approved + paid" action={<Link href="/budget?view=overall" className="text-[13px] text-accent-700 hover:underline">Budget</Link>} />
           <ul className="px-5 pb-3">
             {settlementRows.map((r) => (
               <li key={r.label} className="flex items-start justify-between gap-3 border-t border-slate-100 py-3 first:border-t-0">
                 <span><span className="block text-sm text-slate-900">{r.label}</span><span className="block text-xs text-slate-500">{r.detail}</span></span>
-                <span className="text-sm text-slate-900">{formatINR(r.amount)} · <span className="text-slate-500">{r.state}</span></span>
+                <span className="text-sm text-slate-900">{formatINR(r.amount)}{r.state && <> · <span className="text-slate-500">{r.state}</span></>}</span>
               </li>
             ))}
           </ul>

@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   ]);
   const csv = "﻿" + [header, ...lines].map((r) => r.map(cell).join(",")).join("\r\n");
   return new NextResponse(csv, {
-    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="snazzl-settlements-${start}-to-${end}.csv"`, "cache-control": "no-store" },
+    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="snazzl-expenses-${start}-to-${end}.csv"`, "cache-control": "no-store" },
   });
 }
 

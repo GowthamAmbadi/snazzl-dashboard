@@ -13,7 +13,7 @@ import { displayName } from "@/lib/viewer";
 
 export const metadata = { title: "BR expenses" };
 
-/** Same records as Settlements (no separate copy), filtered to Business Relations. */
+/** Same records as Budget (no separate copy), filtered to Business Relations. */
 export default async function BrExpensesPage() {
   const { v, dept, supabase, people } = await brContext({ managersOnly: true });
   const [{ data }, members] = await Promise.all([
@@ -25,7 +25,7 @@ export default async function BrExpensesPage() {
   const canDecide = (e: Expense) => e.status === "submitted" && e.submitted_by !== v.id && (v.isSuperAdmin || !headIds.has(e.submitted_by));
   return (
     <>
-      <PageHeader title="Business Relations" description="Team expenses: the same records as Settlements. Approve or reject; a head's own expense goes to the Super Admin." />
+      <PageHeader title="Business Relations" description="Team expenses: the same records as Budget. Approve or reject; a head's own expense goes to the Super Admin." />
       <BrTabs active="/br/expenses" manager />
       <Card className="overflow-hidden">
         {rows.length ? (

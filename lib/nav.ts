@@ -36,7 +36,7 @@ export function navFor(v: Viewer): NavSection[] {
     const tabs = myWorkTabs(v);
     const items: NavItem[] = [{ href: "/my-day", label: "My work", match: [...tabs.map((t) => t.href), "/tasks/", "/br/brands/", "/notifications"] }];
     if (v.isFinance) {
-      items.push({ href: "/budget", label: "Budget" }, { href: "/settlements", label: "Settlements" });
+      items.push({ href: "/budget", label: "Budget" });
     }
     return [{ items }];
   }
@@ -60,7 +60,6 @@ export function navFor(v: Viewer): NavSection[] {
     { href: "/tasks", label: "Tasks" },
     { href: "/budget", label: "Budget" },
     { href: "/people", label: "People" },
-    { href: "/settlements", label: "Settlements" },
     { href: "/meetings", label: "Meetings" },
   );
   const catalogueHead = v.departments.some((d) => d.catalogue_team && v.headOf.includes(d.id));
