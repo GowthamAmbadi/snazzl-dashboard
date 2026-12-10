@@ -3,6 +3,7 @@ import { createTask } from "@/app/(app)/tasks/actions";
 import { createProject } from "@/app/(app)/departments/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Select } from "@/components/ui/field";
+import { DateField } from "@/components/ui/date-field";
 
 type Opt = { id: string; name: string };
 
@@ -29,7 +30,7 @@ export function AssignRow({ departmentId, people, projects, usesProjects, defaul
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </Field>
-      <Field label="Due date" htmlFor="ar-due"><Input id="ar-due" name="due_date" type="date" /></Field>
+      <Field label="Due date" htmlFor="ar-due"><DateField id="ar-due" name="due_date" value="" label="Due date" /></Field>
       <SubmitButton pendingText="Assigning…">Assign task</SubmitButton>
     </ActionForm>
   );

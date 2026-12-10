@@ -4,6 +4,7 @@ import { submitClaim, updateClaim } from "@/app/(app)/settlements/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import type { Expense } from "@/lib/money";
+import { DateField } from "@/components/ui/date-field";
 
 type Opt = { id: string; name: string };
 
@@ -27,7 +28,7 @@ export function ClaimForm({
         <Field label="Amount (₹)" htmlFor="cf-amount">
           <Input id="cf-amount" name="amount" inputMode="decimal" required defaultValue={expense?.amount} placeholder="e.g. 1,250" />
         </Field>
-        <Field label="Date" htmlFor="cf-date"><Input id="cf-date" name="expense_date" type="date" required max={today} defaultValue={expense?.expense_date ?? today} /></Field>
+        <Field label="Date" htmlFor="cf-date"><DateField id="cf-date" name="expense_date" required value={expense?.expense_date ?? today} today={today} max={today} /></Field>
         <Field label="Category" htmlFor="cf-cat">
           <Select id="cf-cat" name="category_id" required defaultValue={expense?.category_id ?? ""}>
             <option value="" disabled>Choose…</option>

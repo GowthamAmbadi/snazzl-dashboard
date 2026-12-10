@@ -5,6 +5,7 @@ import { previewInvitees, scheduleMeeting, type Invitee } from "@/app/(app)/meet
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { cn } from "@/components/ui/cn";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { DateField } from "@/components/ui/date-field";
 
 type Dept = { id: string; name: string; count: number };
 type Person = { id: string; name: string; email: string; dept: string };
@@ -83,7 +84,7 @@ export function ScheduleMeetingForm({ departments, people, today }: { department
 
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.7fr)]">
         <Field label="Title" htmlFor="sm-title"><Input id="sm-title" name="title" required placeholder="e.g. Team meeting" /></Field>
-        <Field label="Date" htmlFor="sm-date"><Input id="sm-date" name="date" type="date" required min={today} defaultValue={today} /></Field>
+        <Field label="Date" htmlFor="sm-date"><DateField id="sm-date" name="date" required value={today} min={today} /></Field>
         <Field label="Time (IST)" htmlFor="sm-time"><Input id="sm-time" name="time" type="time" required defaultValue="11:00" /></Field>
         <Field label="Duration" htmlFor="sm-dur">
           <Select id="sm-dur" name="duration" defaultValue="30">

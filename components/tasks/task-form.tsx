@@ -4,6 +4,7 @@ import { createTask } from "@/app/(app)/tasks/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { TASK_EFFORTS, TASK_PRIORITIES } from "@/lib/types";
+import { DateField } from "@/components/ui/date-field";
 
 export interface Option { id: string; name: string }
 export interface DeptOption { id: string; name: string; usesProjects: boolean }
@@ -69,7 +70,7 @@ export function TaskForm({
           </Field>
         )}
         <Field label="Due date" htmlFor="tf-due">
-          <Input id="tf-due" name="due_date" type="date" />
+          <DateField id="tf-due" name="due_date" value="" label="Due date" />
         </Field>
         <Field label="Priority" htmlFor="tf-priority">
           <Select id="tf-priority" name="priority" defaultValue="medium">

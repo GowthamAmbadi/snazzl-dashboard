@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
 import type { Option } from "./task-form";
+import { DateField } from "@/components/ui/date-field";
 
 interface Row { key: number; title: string; assignee_id: string; project_id: string; priority: string; effort: string; due_date: string }
 const blank = (key: number, project_id = ""): Row => ({ key, title: "", assignee_id: "", project_id, priority: "medium", effort: "M", due_date: "" });
@@ -70,7 +71,7 @@ export function BulkTaskForm({
                   </Select>
                 </td>
                 <td className="w-40 py-1 pr-2">
-                  <Input type="date" value={r.due_date} aria-label="Due date" onChange={(e) => update(r.key, { due_date: e.target.value })} />
+                  <DateField value={r.due_date} label="Due date" onChange={(iso) => update(r.key, { due_date: iso })} />
                 </td>
                 <td className="py-1">
                   <button type="button" onClick={() => setRows((x) => x.filter((y) => y.key !== r.key))}

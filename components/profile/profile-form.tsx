@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { initials } from "@/lib/format";
 import { AVATAR_TYPES, BIO_MAX } from "@/lib/profile";
+import { DateField } from "@/components/ui/date-field";
 
 export interface ProfileFormValues {
   full_name: string;
@@ -100,7 +101,7 @@ export function ProfileForm({ values, dobMin, dobMax, welcome = false }: { value
             <Input id="pf-phone" name="work_phone" type="tel" required maxLength={20} placeholder="+91 98765 43210" defaultValue={values.work_phone} autoComplete="tel" />
           </Field>
           <Field label="Date of birth" htmlFor="pf-dob" hint="Only you, your head and the Super Admin can see it.">
-            <Input id="pf-dob" name="date_of_birth" type="date" required min={dobMin} max={dobMax} defaultValue={values.date_of_birth} />
+            <DateField id="pf-dob" name="date_of_birth" required value={values.date_of_birth} min={dobMin} max={dobMax} label="Date of birth" />
           </Field>
         </div>
 

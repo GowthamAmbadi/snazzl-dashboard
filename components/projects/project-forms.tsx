@@ -3,6 +3,7 @@ import { createProject, createProjectsBulk, updateProject } from "@/app/(app)/de
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/field";
 import { PROJECT_STATUSES, type Project } from "@/lib/types";
+import { DateField } from "@/components/ui/date-field";
 
 export function NewProjectForm({ departmentId, people }: { departmentId: string; people: { id: string; name: string }[] }) {
   return (
@@ -10,8 +11,8 @@ export function NewProjectForm({ departmentId, people }: { departmentId: string;
       <input type="hidden" name="department_id" value={departmentId} />
       <Field label="Name" htmlFor="np-name"><Input id="np-name" name="name" required maxLength={120} placeholder="e.g. Checkout revamp" /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Start" htmlFor="np-start"><Input id="np-start" name="start_date" type="date" /></Field>
-        <Field label="Due" htmlFor="np-due"><Input id="np-due" name="due_date" type="date" /></Field>
+        <Field label="Start" htmlFor="np-start"><DateField id="np-start" name="start_date" value="" label="Start" /></Field>
+        <Field label="Due" htmlFor="np-due"><DateField id="np-due" name="due_date" value="" label="Due" /></Field>
       </div>
       <Field label="Description" htmlFor="np-desc"><Textarea id="np-desc" name="description" rows={2} /></Field>
       {people.length > 0 && (
@@ -46,8 +47,8 @@ export function EditProjectForm({ project }: { project: Project }) {
       <input type="hidden" name="department_id" value={project.department_id} />
       <Field label="Name" htmlFor="ep-name"><Input id="ep-name" name="name" defaultValue={project.name} required /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Start" htmlFor="ep-start"><Input id="ep-start" name="start_date" type="date" defaultValue={project.start_date ?? ""} /></Field>
-        <Field label="Due" htmlFor="ep-due"><Input id="ep-due" name="due_date" type="date" defaultValue={project.due_date ?? ""} /></Field>
+        <Field label="Start" htmlFor="ep-start"><DateField id="ep-start" name="start_date" value={project.start_date ?? ""} label="Start" /></Field>
+        <Field label="Due" htmlFor="ep-due"><DateField id="ep-due" name="due_date" value={project.due_date ?? ""} label="Due" /></Field>
       </div>
       <Field label="Status" htmlFor="ep-status">
         <Select id="ep-status" name="status" defaultValue={project.status}>

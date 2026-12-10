@@ -5,6 +5,7 @@ import { addTaskNote, deleteTask, updateTaskDetails, updateTaskProgress } from "
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { TASK_EFFORTS, TASK_PRIORITIES, TASK_STATUSES, type Task, type TaskStatus } from "@/lib/types";
+import { DateField } from "@/components/ui/date-field";
 
 export function ProgressForm({ id, progress, status }: { id: string; progress: number; status: TaskStatus }) {
   const [value, setValue] = useState(progress);
@@ -69,7 +70,7 @@ export function EditTaskForm({
             </Select>
           </Field>
         ) : <input type="hidden" name="assignee_id" value={task.assignee_id ?? ""} />}
-        <Field label="Due date" htmlFor="et-due"><Input id="et-due" name="due_date" type="date" defaultValue={task.due_date ?? ""} /></Field>
+        <Field label="Due date" htmlFor="et-due"><DateField id="et-due" name="due_date" value={task.due_date ?? ""} label="Due date" /></Field>
         <Field label="Priority" htmlFor="et-priority">
           <Select id="et-priority" name="priority" defaultValue={task.priority}>
             {TASK_PRIORITIES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
