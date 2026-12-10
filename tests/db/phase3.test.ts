@@ -50,14 +50,16 @@ beforeAll(async () => {
 });
 
 describe("categories", () => {
-  it("everyone sees the categories they can use; salaries only for money roles", async () => {
+  it("everyone sees the categories they can use; salaries only for the Super Admin", async () => {
     expect(await as(db, u.dev).rows(`select id from expense_categories`)).toHaveLength(7);
     expect(await as(db, u.techHead).rows(`select id from expense_categories`)).toHaveLength(7);
-    expect(await as(db, u.finClerk).rows(`select id from expense_categories`)).toHaveLength(8);
+    expect(await as(db, u.finClerk).rows(`select id from expense_categories`)).toHaveLength(7);
+    expect(await as(db, u.admin).rows(`select id from expense_categories`)).toHaveLength(8);
   });
-  it("only Finance and the Super Admin edit categories; nobody deletes them", async () => {
+  it("only the Super Admin edits categories; nobody deletes them", async () => {
     await denied(() => as(db, u.techHead).rows(`insert into expense_categories (name) values ('Snacks')`));
-    expect(await as(db, u.finClerk).affected(`insert into expense_categories (name) values ('Legal')`)).toBe(1);
+    await denied(() => as(db, u.finClerk).rows(`insert into expense_categories (name) values ('Snacks')`));
+    expect(await as(db, u.admin).affected(`insert into expense_categories (name) values ('Legal')`)).toBe(1);
     await denied(() => as(db, u.admin).affected(`delete from expense_categories where name = 'Legal'`));
     expect(await as(db, u.admin).affected(`update expense_categories set active = false where name = 'Legal'`)).toBe(1);
   });
@@ -72,10 +74,12 @@ describe("budgets", () => {
     await denied(() => as(db, u.finClerk).rows(`insert into budgets (department_id, month, amount) values ($1, '2027-01-01', 5)`, [d.tech]));
     await denied(() => as(db, u.admin).rows(`insert into budgets (department_id, month, amount) values ($1, '2027-01-15', 5)`, [d.tech]));
   });
-  it("heads see their own budget, Finance all, members none", async () => {
-    expect(await as(db, u.techHead).rows(`select id from budgets`)).toHaveLength(1);
-    expect(await as(db, u.mktHead).rows(`select id from budgets`)).toHaveLength(1);
-    expect(await as(db, u.finClerk).rows(`select id from budgets`)).toHaveLength(2);
+  it("only the Super Admin sees budgets: not heads, not Finance, not members", async () => {
+    expect(await as(db, u.admin).rows(`select id from budgets`)).toHaveLength(2);
+    expect(await as(db, u.techHead).rows(`select id from budgets`)).toHaveLength(0);
+    expect(await as(db, u.mktHead).rows(`select id from budgets`)).toHaveLength(0);
+    expect(await as(db, u.finClerk).rows(`select id from budgets`)).toHaveLength(0);
+    expect(await as(db, u.finHead).rows(`select id from budgets`)).toHaveLength(0);
     expect(await as(db, u.dev).rows(`select id from budgets`)).toHaveLength(0);
   });
 });
@@ -94,15 +98,17 @@ describe("submitting expenses", () => {
     await denied(() => as(db, u.dev).rows(`insert into expenses (amount, expense_date, category_id, department_id, payee, status) values (5, public.today_ist(), $1, $2, 'x', 'approved')`, [cat.travel, d.tech]));
     await denied(() => as(db, u.dev).rows(`insert into expenses (amount, expense_date, category_id, department_id, payee, status) values (5, public.today_ist(), $1, $2, 'x', 'paid')`, [cat.travel, d.tech]));
   });
-  it("only Finance records salaries", async () => {
+  it("only the Super Admin records salaries", async () => {
     await denied(() => submit(u.dev, d.tech, 50000, cat.salary));
     await denied(() => submit(u.techHead, d.tech, 50000, cat.salary));
-    const r = await as(db, u.finClerk).rows<{ historical: boolean }>(
+    await denied(() => as(db, u.finClerk).rows(`insert into expenses (amount, expense_date, category_id, department_id, payee, status)
+       values (1, public.today_ist(), $1, $2, 'x', 'paid')`, [cat.salary, d.tech]));
+    const r = await as(db, u.admin).rows<{ historical: boolean }>(
       `insert into expenses (amount, expense_date, category_id, department_id, payee, status)
        values (90000, public.today_ist(), $1, $2, 'Dev salary', 'paid') returning historical`, [cat.salary, d.tech]);
     expect(r[0].historical).toBe(true);
   });
-  it("past payments (fast entry) only by Finance or the Super Admin", async () => {
+  it("past payments (fast entry) only by the Super Admin", async () => {
     const r = await as(db, u.admin).rows<{ historical: boolean; paid_by: string }>(
       `insert into expenses (amount, expense_date, category_id, department_id, payee, status)
        values (3000, public.today_ist() - 3, $1, $2, 'Figma', 'paid') returning historical, paid_by`, [cat.software, d.tech]);
@@ -116,12 +122,13 @@ describe("who sees which expenses", () => {
     expect(await as(db, u.dev2).rows(`select id from expenses`)).toHaveLength(0);
     expect(await as(db, u.mktMember).rows(`select id from expenses`)).toHaveLength(0);
   });
-  it("heads see their department but never salaries; Finance sees everything", async () => {
+  it("heads see their department's claims (to approve them) but never salaries; Finance sees only its own", async () => {
     const head = await as(db, u.techHead).rows<{ category_id: string }>(`select category_id from expenses`);
     expect(head.length).toBe(3);
     expect(head.some((r) => r.category_id === cat.salary)).toBe(false);
     expect(await as(db, u.mktHead).rows(`select id from expenses`)).toHaveLength(0);
-    expect((await as(db, u.finClerk).rows(`select id from expenses`)).length).toBe(4);
+    expect(await as(db, u.finClerk).rows(`select id from expenses`)).toHaveLength(0);
+    expect((await as(db, u.admin).rows(`select id from expenses`)).length).toBe(4);
     expect((await as(db, u.admin).rows(`select id from expenses where category_id = $1`, [cat.salary])).length).toBe(1);
   });
   it("salary rows can't be changed by heads even by guessing the id", async () => {
@@ -166,14 +173,22 @@ describe("approval flow", () => {
     expect(await status(e.id)).toBe("submitted");
   });
 
-  it("only Finance marks paid; paid records are final", async () => {
+  it("only the Super Admin marks paid; only the Super Admin corrects or deletes paid records", async () => {
     const [{ id }] = await asOwner<Row>(db, `select id from expenses where status = 'approved' and amount = 700`);
     await denied(() => as(db, u.techHead).affected(`update expenses set status = 'paid' where id = $1`, [id]));
-    await denied(() => as(db, u.admin).affected(`update expenses set status = 'paid' where id = $1`, [id]));
-    expect(await as(db, u.finClerk).affected(`update expenses set status = 'paid', payment_ref = 'UTR123' where id = $1`, [id])).toBe(1);
+    await denied(() => as(db, u.finClerk).affected(`update expenses set status = 'paid' where id = $1`, [id]));
+    expect(await as(db, u.admin).affected(`update expenses set status = 'paid', payment_ref = 'UTR123' where id = $1`, [id])).toBe(1);
+    // Paid: the submitter, the head and Finance can't touch it; the Super Admin can correct it.
+    await denied(() => as(db, u.dev).affected(`update expenses set amount = 1 where id = $1`, [id]));
+    await denied(() => as(db, u.techHead).affected(`update expenses set amount = 1 where id = $1`, [id]));
     await denied(() => as(db, u.finClerk).affected(`update expenses set amount = 1 where id = $1`, [id]));
-    await denied(() => as(db, u.admin).affected(`delete from expenses where id = $1`, [id]));
-    await denied(() => as(db, u.finClerk).affected(`update expenses set status = 'approved' where id = $1`, [id]));
+    expect(await as(db, u.admin).affected(`update expenses set amount = 710, expense_date = public.today_ist() - 1, payee = 'Uber (fixed)' where id = $1`, [id])).toBe(1);
+    await denied(() => as(db, u.admin).affected(`update expenses set status = 'approved' where id = $1`, [id]));
+    await denied(() => as(db, u.dev).affected(`delete from expenses where id = $1`, [id]));
+    // Recorded payments: the Super Admin can delete a wrong one.
+    const [p] = await as(db, u.admin).rows<Row>(`insert into expenses (amount, expense_date, category_id, department_id, payee, status)
+       values (5, public.today_ist(), $1, $2, 'Typo', 'paid') returning id`, [cat.travel, d.tech]);
+    expect(await as(db, u.admin).affected(`delete from expenses where id = $1`, [p.id])).toBe(1);
   });
 
   it("submitters edit only before approval; approved amounts are fixed", async () => {
@@ -183,6 +198,7 @@ describe("approval flow", () => {
     await denied(() => as(db, u.dev).affected(`update expenses set amount = 999 where id = $1`, [e.id]));
     await denied(() => as(db, u.finClerk).affected(`update expenses set amount = 999 where id = $1`, [e.id]));
     await denied(() => as(db, u.dev).affected(`delete from expenses where id = $1`, [e.id]));
+    expect(await as(db, u.admin).affected(`update expenses set amount = 155 where id = $1`, [e.id])).toBe(1);
   });
 
   it("decision fields can't be forged directly", async () => {
@@ -194,42 +210,40 @@ describe("approval flow", () => {
 });
 
 describe("budget alerts", () => {
-  it("80% and 100% alerts go to the head, Finance and the Super Admin, once each", async () => {
+  it("80% and 100% alerts go only to Super Admins, once each", async () => {
     // Marketing budget 1000; admin's approved 400 above. Add 450 -> 85%.
     const [e] = await submit(u.mktMember, d.mkt, 450);
     await as(db, u.mktHead).affected(`update expenses set status = 'approved' where id = $1`, [e.id]);
-    const head = await as(db, u.mktHead).rows<{ title: string }>(`select title from notifications where kind = 'budget_alert'`);
-    expect(head.map((x) => x.title)).toEqual(["Marketing budget at 80%"]);
-    expect((await as(db, u.finClerk).rows(`select id from notifications where kind = 'budget_alert' and title like 'Marketing%'`)).length).toBe(1);
-    // Technology: the recorded salary pushes the full total past 80% for Finance, while the head,
-    // who never sees salaries, gets no alert from it.
-    expect((await as(db, u.finClerk).rows(`select id from notifications where title = 'Technology budget at 80%'`)).length).toBe(1);
-    expect(await as(db, u.techHead).rows(`select id from notifications where kind = 'budget_alert'`)).toHaveLength(0);
+    const admin = async () => (await as(db, u.admin).rows<{ title: string }>(
+      `select title from notifications where kind = 'budget_alert' and title like 'Marketing%' order by created_at`)).map((x) => x.title);
+    expect(await admin()).toEqual(["Marketing budget at 80%"]);
+    expect((await as(db, u.admin2).rows(`select id from notifications where title = 'Marketing budget at 80%'`)).length).toBe(1);
     const [e2] = await submit(u.mktMember, d.mkt, 200);
     await as(db, u.mktHead).affected(`update expenses set status = 'approved' where id = $1`, [e2.id]);
-    const head2 = await as(db, u.mktHead).rows<{ title: string }>(`select title from notifications where kind = 'budget_alert' order by created_at`);
-    expect(head2.map((x) => x.title)).toEqual(["Marketing budget at 80%", "Marketing budget reached"]);
-    expect(await as(db, u.mktMember).rows(`select id from notifications where kind = 'budget_alert'`)).toHaveLength(0);
+    expect(await admin()).toEqual(["Marketing budget at 80%", "Marketing budget reached"]);
+    for (const who of [u.mktHead, u.techHead, u.finClerk, u.finHead, u.mktMember]) {
+      expect(await as(db, who).rows(`select id from notifications where kind = 'budget_alert'`)).toHaveLength(0);
+    }
   });
 });
 
 describe("closing periods", () => {
   const lastMonth = `(date_trunc('month', public.today_ist()) - interval '10 days')::date`;
-  it("only Finance closes, only ended periods, only when nothing is open", async () => {
+  it("only the Super Admin closes, only ended periods, only when nothing is open", async () => {
     const [e] = await submit(u.dev, d.tech, 500, cat.travel, lastMonth);
     await denied(() => as(db, u.techHead).rows(`select close_period('month', ${lastMonth})`));
-    await denied(() => as(db, u.admin).rows(`select close_period('month', ${lastMonth})`));
-    await denied(() => as(db, u.finClerk).rows(`select close_period('month', public.today_ist())`));
-    await denied(() => as(db, u.finClerk).rows(`select close_period('month', ${lastMonth})`)); // open claim
+    await denied(() => as(db, u.finClerk).rows(`select close_period('month', ${lastMonth})`));
+    await denied(() => as(db, u.admin).rows(`select close_period('month', public.today_ist())`));
+    await denied(() => as(db, u.admin).rows(`select close_period('month', ${lastMonth})`)); // open claim
     await as(db, u.techHead).affected(`update expenses set status = 'rejected', rejection_reason = 'dup' where id = $1`, [e.id]);
-    expect(await as(db, u.finClerk).rows(`select close_period('month', ${lastMonth})`)).toHaveLength(1);
+    expect(await as(db, u.admin).rows(`select close_period('month', ${lastMonth})`)).toHaveLength(1);
   });
-  it("a closed period is locked for everyone, Finance included", async () => {
+  it("a closed period is locked for everyone, the Super Admin included", async () => {
     await denied(() => submit(u.dev, d.tech, 10, cat.travel, lastMonth));
-    await denied(() => as(db, u.finClerk).rows(`insert into expenses (amount, expense_date, category_id, department_id, payee, status) values (5, ${lastMonth}, $1, $2, 'x', 'paid')`, [cat.travel, d.tech]));
+    await denied(() => as(db, u.admin).rows(`insert into expenses (amount, expense_date, category_id, department_id, payee, status) values (5, ${lastMonth}, $1, $2, 'x', 'paid')`, [cat.travel, d.tech]));
     const [{ id }] = await asOwner<Row>(db, `select id from expenses where expense_date = ${lastMonth}`);
     await denied(() => as(db, u.dev).affected(`update expenses set status = 'submitted' where id = $1`, [id]));
-    await denied(() => as(db, u.finClerk).affected(`delete from expenses where id = $1`, [id]));
+    await denied(() => as(db, u.admin).affected(`delete from expenses where id = $1`, [id]));
     await denied(() => as(db, u.dev).affected(`update expenses set expense_date = public.today_ist() where id = $1`, [id]));
   });
   it("only the Super Admin reopens", async () => {

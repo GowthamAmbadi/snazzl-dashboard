@@ -35,9 +35,6 @@ export function navFor(v: Viewer): NavSection[] {
   if (isTeamMember(v)) {
     const tabs = myWorkTabs(v);
     const items: NavItem[] = [{ href: "/my-day", label: "My work", match: [...tabs.map((t) => t.href), "/tasks/", "/br/brands/", "/notifications"] }];
-    if (v.isFinance) {
-      items.push({ href: "/budget", label: "Budget" });
-    }
     return [{ items }];
   }
 
@@ -58,7 +55,8 @@ export function navFor(v: Viewer): NavSection[] {
   items.push(
     { href: "/kpis", label: "KPIs" },
     { href: "/tasks", label: "Tasks" },
-    { href: "/budget", label: "Budget" },
+    // Budgets are for Super Admins only; heads approve their team's claims instead.
+    v.isSuperAdmin ? { href: "/budget", label: "Budget" } : { href: "/approvals", label: "Approvals" },
     { href: "/people", label: "People" },
     { href: "/meetings", label: "Meetings" },
   );

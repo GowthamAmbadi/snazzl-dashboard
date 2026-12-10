@@ -220,3 +220,38 @@ export async function saveReview(_: ActionState, form: FormData): Promise<Action
   refresh();
   return { ok: true, message: "Review saved." };
 }
+
+// ---------- Super Admin: correct or delete any expense (paid ones included) ----------
+export async function adminUpdateExpense(_: ActionState, form: FormData): Promise<ActionState> {
+  const id = str(form, "id");
+  const companyWide = str(form, "department_id") === COMPANY_KEY;
+  const p = claimSchema.safeParse({
+    amount: str(form, "amount").replace(/,/g, ""),
+    expense_date: str(form, "expense_date"),
+    category_id: str(form, "category_id"),
+    department_id: companyWide ? "00000000-0000-4000-8000-000000000000" : str(form, "department_id"),
+    project_id: companyWide ? null : optStr(form, "project_id"),
+    payee: str(form, "payee"),
+    note: str(form, "note"),
+  });
+  if (!p.success) return { error: p.error.issues[0]?.message };
+  const supabase = await createClient();
+  const { error, count } = await supabase.from("expenses")
+    .update({ ...p.data, department_id: companyWide ? null : p.data.department_id }, { count: "exact" }).eq("id", id);
+  if (error) return { error: friendlyError(error) };
+  if (!count) return { error: "Only a Super Admin can change this expense." };
+  refresh();
+  return { ok: true, message: "Expense updated." };
+}
+
+export async function adminDeleteExpense(_: ActionState, form: FormData): Promise<ActionState> {
+  const id = str(form, "id");
+  const supabase = await createClient();
+  const { data: row } = await supabase.from("expenses").select("receipt_path").eq("id", id).maybeSingle();
+  const { error, count } = await supabase.from("expenses").delete({ count: "exact" }).eq("id", id);
+  if (error) return { error: friendlyError(error) };
+  if (!count) return { error: "Only a Super Admin can delete this expense." };
+  if (row?.receipt_path) await supabase.storage.from("receipts").remove([row.receipt_path]);
+  refresh();
+  return { ok: true, message: "Expense deleted." };
+}

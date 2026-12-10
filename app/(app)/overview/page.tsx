@@ -41,8 +41,13 @@ export default async function OverviewPage() {
     loadLookups(supabase, v.departments),
     supabase.from("meetings").select("id, title, starts_at, meet_link").eq("status", "scheduled")
       .gte("ends_at", now.toISOString()).lte("starts_at", new Date(now.getTime() + 7 * 86_400_000).toISOString()).order("starts_at").limit(5),
-    supabase.from("budgets").select("department_id, project_id, month, amount").gte("month", firstMonth).lte("month", thisMonth).is("project_id", null),
-    supabase.from("expenses").select("amount, status, expense_date, department_id").gte("expense_date", addMonths(firstMonth, -1)).lte("expense_date", monthEnd(thisMonth)),
+    // Budgets and spend are for Super Admins only; heads get just their team's waiting claims.
+    v.isSuperAdmin
+      ? supabase.from("budgets").select("department_id, project_id, month, amount").gte("month", firstMonth).lte("month", thisMonth).is("project_id", null)
+      : Promise.resolve({ data: [] as { department_id: string | null; project_id: string | null; month: string; amount: number }[] }),
+    v.isSuperAdmin
+      ? supabase.from("expenses").select("amount, status, expense_date, department_id, submitted_by").gte("expense_date", addMonths(firstMonth, -1)).lte("expense_date", monthEnd(thisMonth))
+      : supabase.from("expenses").select("amount, status, expense_date, department_id, submitted_by").eq("status", "submitted").in("department_id", v.headOf).neq("submitted_by", v.id),
     loadPeopleTasks(supabase, thisMonth, addMonths(thisMonth, 1)),
     getProjects(supabase),
   ]);
@@ -96,7 +101,9 @@ export default async function OverviewPage() {
         <StatCard label="KPIs on target" value={`${onTarget} / ${kpis.length}`} hint={kpis.length ? `${kpis.filter((k) => k.status === "off_track").length} off track` : "No KPIs yet"} href="/kpis" />
         <StatCard label="Active projects" value={activeProjects.length} hint={activeProjects.length ? "Across your departments" : "None yet"} />
         <StatCard label="Tasks done this week" value={`${doneWeek} / ${open.length + doneWeek}`} hint={`${overdue.length} overdue`} href="/tasks" />
-        <StatCard label="Budget used" value={formatINR(cur.spent)} hint={cur.planned ? `of ${formatINR(cur.planned)} · ${Math.round((cur.spent / cur.planned) * 100)}%` : "No budget set this month"} href="/budget" />
+        {v.isSuperAdmin
+          ? <StatCard label="Budget used" value={formatINR(cur.spent)} hint={cur.planned ? `of ${formatINR(cur.planned)} · ${Math.round((cur.spent / cur.planned) * 100)}%` : "No budget set this month"} href="/budget" />
+          : <StatCard label="Claims to approve" value={money.length} hint={money.length ? `${formatINR(money.reduce((t, e) => t + e.amount, 0))} waiting` : "Nothing waiting"} href="/approvals" />}
       </div>
 
       <Card className="mb-[18px]">
@@ -126,12 +133,12 @@ export default async function OverviewPage() {
         </div>
       </Card>
 
-      <div className="mb-[18px] grid gap-[18px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <Card className="min-w-0">
+      <div className={`mb-[18px] grid gap-[18px] ${v.isSuperAdmin ? "lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : ""}`}>
+        {v.isSuperAdmin && <Card className="min-w-0">
           <CardHeader title="Budget: planned vs spent (₹ lakh)" action={<Link href="/budget" className="text-[13px] text-accent-700 hover:underline">Budget</Link>} />
           <CardBody>{series.some((r) => r.planned || r.spent) ? <MonthlyPlannedSpentChart rows={series} />
-            : <EmptyState icon={Wallet} compact title="No budgets or spend yet" description={v.isSuperAdmin ? "Set monthly budgets on the Budget page." : undefined} />}</CardBody>
-        </Card>
+            : <EmptyState icon={Wallet} compact title="No budgets or spend yet" description="Set monthly budgets on the Budget page." />}</CardBody>
+        </Card>}
         <Card>
           <CardHeader title="Upcoming meets" action={<Link href="/meetings" className="text-[13px] text-accent-700 hover:underline">Meetings</Link>} />
           {meetings?.length ? (
@@ -147,7 +154,7 @@ export default async function OverviewPage() {
         </Card>
       </div>
 
-      <div className="mb-[18px] grid gap-[18px] lg:grid-cols-2">
+      <div className={`mb-[18px] grid gap-[18px] ${v.isSuperAdmin ? "lg:grid-cols-2" : ""}`}>
         <Card>
           <CardHeader title="Overdue tasks" description={overdue.length ? `${overdue.length} past their due date` : undefined} />
           {overdue.length ? (
@@ -164,7 +171,7 @@ export default async function OverviewPage() {
             </ul>
           ) : <EmptyState icon={CircleCheck} compact title="Nothing overdue" />}
         </Card>
-        <Card>
+        {v.isSuperAdmin && <Card>
           <CardHeader title="Spending" description="Approved + paid" action={<Link href="/budget?view=overall" className="text-[13px] text-accent-700 hover:underline">Budget</Link>} />
           <ul className="px-5 pb-3">
             {settlementRows.map((r) => (
@@ -174,7 +181,7 @@ export default async function OverviewPage() {
               </li>
             ))}
           </ul>
-        </Card>
+        </Card>}
       </div>
 
       <Card>

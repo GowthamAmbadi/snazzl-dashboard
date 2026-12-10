@@ -52,7 +52,8 @@ export default async function DepartmentPage({
     loadLookups(supabase, v.departments, { projectsFor: dept.id }),
     dept.uses_projects ? getProjectProgress(supabase, dept.id) : Promise.resolve(new Map()),
     loadKpis(supabase, { departmentId: dept.id }),
-    loadMonth(supabase, month),
+    // Budgets are for Super Admins only.
+    v.isSuperAdmin ? loadMonth(supabase, month) : Promise.resolve({ budgets: [], expenses: [] }),
     loadPeopleTasks(supabase, month, addMonths(month, 1)),
     supabase.from("performance_reviews").select("user_id, rating, period_month").order("period_month", { ascending: false }),
   ]);
@@ -97,7 +98,9 @@ export default async function DepartmentPage({
         <StatCard label="Tasks done" value={`${allTasks.filter((t) => t.status === "done").length} / ${allTasks.length}`} hint={`${doneWeek} this week`} />
         <StatCard label="Overdue" value={overdue.length} hint="Tasks past due" tone={overdue.length ? "danger" : "default"} />
         <StatCard label="KPIs on target" value={`${onTarget} / ${kpis.length}`} hint={kpis.length ? new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" }).format(new Date(month + "T00:00:00Z")) : "No KPIs yet"} href={`/kpis?dept=${dept.slug}`} />
-        <StatCard label="Budget used" value={formatINR(budget.spent)} hint={budget.planned ? `of ${formatINR(budget.planned)} · ${Math.round((budget.spent / budget.planned) * 100)}%` : "No budget set this month"} href={`/budget?dept=${dept.slug}`} />
+        {v.isSuperAdmin
+          ? <StatCard label="Budget used" value={formatINR(budget.spent)} hint={budget.planned ? `of ${formatINR(budget.planned)} · ${Math.round((budget.spent / budget.planned) * 100)}%` : "No budget set this month"} href={`/budget?dept=${dept.slug}`} />
+          : <StatCard label="Open tasks" value={open.length} hint={`${team.length} ${team.length === 1 ? "person" : "people"} in the team`} />}
       </div>
 
       <Card className="mb-[18px]">

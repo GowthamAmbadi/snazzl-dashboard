@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, Lock, PiggyBank, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass, LinkButton } from "@/components/ui/button";
@@ -13,6 +12,7 @@ import { BudgetGrid, type BudgetLine } from "@/components/money/budget-grid";
 import { MonthlyPlannedSpentChart } from "@/components/money/charts";
 import { CopyBudgetsButton } from "@/components/money/copy-budgets";
 import { DecideButtons, MarkPaidButton } from "@/components/money/expense-actions";
+import { ExpenseEditForm } from "@/components/money/expense-edit-form";
 import { ExpenseStatusBadge } from "@/components/money/expense-status";
 import { PastPaymentsForm } from "@/components/money/past-payments-form";
 import { CategoryRow, NewCategoryForm } from "@/components/money/settlement-forms";
@@ -20,7 +20,7 @@ import { formatDate, formatINR, todayIST } from "@/lib/format";
 import { addMonths, COMPANY_KEY, COMPANY_LABEL, isSpent, monthEnd, monthLabel, monthStart, sumBy, usageLevel, type Budget, type Category, type Expense, type Period } from "@/lib/money";
 import { getMembers, getPeople, getProjects } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
-import { displayName, isHead, requireViewer } from "@/lib/viewer";
+import { displayName, requireSuperAdmin } from "@/lib/viewer";
 
 export const metadata = { title: "Budget" };
 
@@ -41,9 +41,9 @@ const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(
 
 export default async function BudgetPage({ searchParams }: { searchParams: Promise<{ month?: string; dept?: string; view?: string; status?: string }> }) {
   const sp = await searchParams;
-  const v = await requireViewer();
-  if (!v.isSuperAdmin && !v.isFinance && !isHead(v)) redirect("/my-day");
-  const moneyMgr = v.isSuperAdmin || v.isFinance;
+  // Budgets and the money pages are for Super Admins only (database rules agree).
+  const v = await requireSuperAdmin();
+  const moneyMgr = true;
   const overall = sp.view === "overall";
   const today = todayIST();
   const thisMonth = monthStart(today);
@@ -80,6 +80,8 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   const catName = new Map(categories.map((c) => [c.id, c.name]));
   const deptName = new Map<string | null, string>([...v.departments.map((d) => [d.id, d.name] as const), [null, COMPANY_LABEL]]);
   const projName = new Map(projects.map((p) => [p.id, p.name]));
+  const projectsByDept: Record<string, { id: string; name: string }[]> = {};
+  for (const p of projects.filter((x) => x.status !== "archived")) (projectsByDept[p.department_id] ??= []).push({ id: p.id, name: p.name });
   const closedPeriods = (periods ?? []) as Period[];
   const isLocked = (date: string) => closedPeriods.some((p) => p.start_date <= date && p.end_date >= date);
 
@@ -300,11 +302,19 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
                       {e.status === "paid" && e.payment_ref && <span className="mt-1 block text-xs text-slate-500">Ref {e.payment_ref}</span>}
                     </td>
                     <td className="text-right">
-                      {isLocked(e.expense_date) ? <span className="text-xs text-slate-400">Locked</span>
-                        : canDecide(e) ? <DecideButtons id={e.id} />
-                        : e.status === "approved" && v.isFinance ? <MarkPaidButton id={e.id} />
-                        : e.status === "submitted" ? <span className="text-xs text-slate-400">{e.submitted_by === v.id ? "Yours: another approver decides" : "Waiting for approver"}</span>
-                        : null}
+                      {isLocked(e.expense_date) ? <span className="text-xs text-slate-400">Locked</span> : (
+                        <div className="flex flex-col items-end gap-1.5">
+                          {canDecide(e) ? <DecideButtons id={e.id} />
+                            : e.status === "approved" ? <MarkPaidButton id={e.id} />
+                            : e.status === "submitted" ? <span className="text-xs text-slate-400">{e.submitted_by === v.id ? "Yours: another Super Admin decides" : "Waiting for the head"}</span>
+                            : null}
+                          <SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline"
+                            title="Edit expense" description={e.status === "paid" ? "This payment is already recorded as paid. Correct any mistake here; the change is logged." : "Correct any field, or delete the expense."}>
+                            <ExpenseEditForm expense={e} departments={v.departments.map((d) => ({ id: d.id, name: d.name }))}
+                              categories={categories.map((c) => ({ id: c.id, name: c.name }))} projectsByDept={projectsByDept} today={today} />
+                          </SlideOver>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

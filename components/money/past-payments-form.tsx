@@ -5,6 +5,7 @@ import { enterPastPayments } from "@/app/(app)/settlements/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
+import { DateField } from "@/components/ui/date-field";
 import { COMPANY_KEY } from "@/lib/money";
 
 type Opt = { id: string; name: string };
@@ -31,8 +32,8 @@ export function PastPaymentsForm({ departments, categories, today }: { departmen
           </tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.key}>
-                <td className="w-40 py-1 pr-2"><Input type="date" max={today} value={r.expense_date} aria-label="Date" onChange={(e) => update(r.key, { expense_date: e.target.value })} /></td>
+              <tr key={r.key} className="align-top">
+                <td className="w-36 py-1 pr-2 align-top"><DateField value={r.expense_date} today={today} onChange={(iso) => update(r.key, { expense_date: iso })} /></td>
                 <td className="w-40 py-1 pr-2"><Select value={r.department_id} aria-label="Department" onChange={(e) => update(r.key, { department_id: e.target.value })}><option value="">Choose…</option>{departments.map((d, i) => [<option key={d.id} value={d.id}>{d.name}</option>, i === 0 && d.id === COMPANY_KEY ? <option key="sep" disabled>──────────</option> : null])}</Select></td>
                 <td className="w-48 py-1 pr-2"><Select value={r.category_id} aria-label="Category" onChange={(e) => update(r.key, { category_id: e.target.value })}><option value="">Choose…</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></td>
                 <td className="py-1 pr-2"><Input value={r.payee} aria-label="Paid to" onChange={(e) => update(r.key, { payee: e.target.value })} /></td>

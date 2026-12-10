@@ -134,15 +134,15 @@ describe("a department with two heads", () => {
     await denied(() => as(db, h.b).affected(`update expenses set status = 'approved' where id = $1`, [c.id]));
     expect(await as(db, h.admin).affected(`update expenses set status = 'approved' where id = $1`, [c.id])).toBe(1);
   });
-  it("budget alerts reach both heads", async () => {
+  it("budget alerts go to the Super Admin, not to the heads", async () => {
     await as(db, h.admin).affected(`insert into budgets (department_id, month, amount) values ($1, date_trunc('month', public.today_ist())::date, 1000)`, [h.dept]);
     // 500 + 700 approved = 120% of 1,000: re-checked on the next approval.
     const [c] = await as(db, h.member).rows<{ id: string }>(
       `insert into expenses (amount, expense_date, category_id, department_id, payee) values (10, public.today_ist(), $1, $2, 'Pins') returning id`, [travel, h.dept]);
     await as(db, h.a).affected(`update expenses set status = 'approved' where id = $1`, [c.id]);
-    for (const head of [h.a, h.b]) {
-      expect((await notes(head, "budget_alert")).map((n) => n.title).sort()).toEqual(["Design budget at 80%", "Design budget reached"]);
-    }
+    for (const head of [h.a, h.b]) expect(await notes(head, "budget_alert")).toHaveLength(0);
+    expect((await notes(h.admin, "budget_alert")).map((n) => n.title).filter((t) => t.startsWith("Design")).sort())
+      .toEqual(["Design budget at 80%", "Design budget reached"]);
   });
   it("removing one head keeps the other", async () => {
     await as(db, h.admin).rows(`select public.remove_department_head($1, $2)`, [h.dept, h.a]);

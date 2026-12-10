@@ -25,8 +25,8 @@ export default async function ClaimsPage() {
     getProjects(supabase),
   ]);
   const claims = (rows ?? []) as Expense[];
-  // Claims are for your own department(s); Finance and the Super Admin can file for any.
-  const depts = (v.isSuperAdmin || v.isFinance ? v.departments : v.departments.filter((d) => v.memberships.some((m) => m.department_id === d.id)))
+  // Claims are for your own department(s); the Super Admin can file for any.
+  const depts = (v.isSuperAdmin ? v.departments : v.departments.filter((d) => v.memberships.some((m) => m.department_id === d.id)))
     .map((d) => ({ id: d.id, name: d.name }));
   const categories = ((cats ?? []) as Category[]).filter((c) => !c.is_salary).map((c) => ({ id: c.id, name: c.name }));
   const projectsByDept: Record<string, { id: string; name: string }[]> = {};
@@ -41,7 +41,7 @@ export default async function ClaimsPage() {
       <PageHeader title={isTeamMember(v) ? "My work" : "My claims"}
         description="Expenses you paid for: Submitted → Approved → Paid. Snazzl. records payments; it doesn't move money."
         actions={depts.length ? (
-          <SlideOver label="Submit claim" size="lg" title="Submit a claim" description="Your head approves it; Finance marks it paid.">
+          <SlideOver label="Submit claim" size="lg" title="Submit a claim" description="Your head approves it; a Super Admin then records the payment.">
             <ClaimForm departments={depts} categories={categories} projectsByDept={projectsByDept} today={today} />
           </SlideOver>
         ) : undefined} />
