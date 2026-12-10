@@ -8,6 +8,7 @@ const MANAGER_TABS = [
   { href: "/br/brands", label: "Brand acquisition" },
   { href: "/br/onboarded", label: "Onboarded brands" },
   { href: "/br/credentials", label: "Partner access" },
+  { href: "/br/catalogues", label: "Catalogues" },
   { href: "/br/expenses", label: "Expenses" },
   { href: "/kpis/targets?dept=business-relations", label: "Weekly targets" },
   { href: "/br/team", label: "Team" },

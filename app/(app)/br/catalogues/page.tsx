@@ -10,7 +10,7 @@ import { isBrManager } from "@/lib/br-data";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { requireViewer } from "@/lib/viewer";
-import { MyWorkTabs } from "@/components/shell/my-work-tabs";
+import { BrTabs } from "@/components/br/tabs";
 
 export const metadata = { title: "Catalogues" };
 
@@ -18,14 +18,16 @@ export const metadata = { title: "Catalogues" };
 export default async function CataloguesPage() {
   const v = await requireViewer();
   const catalogueTeam = v.departments.some((d) => d.catalogue_team && v.memberships.some((m) => m.department_id === d.id));
-  if (!catalogueTeam && !isBrManager(v)) redirect("/my-day");
+  const manager = isBrManager(v); // Super Admin or a Business Relations head
+  if (!catalogueTeam && !manager) redirect("/my-day");
   const supabase = await createClient();
   const { data } = await supabase.rpc("catalogue_queue");
   const rows = (data ?? []) as { credential_id: string; brand_name: string; contact: string | null; area: string | null; status: PartnerStatus; catalogue_status: CatalogueStatus | null; updated_at: string }[];
   return (
     <>
       <PageHeader title="Catalogues" description="Partners onboarded by Business Relations. When you have updated a partner's catalogue, mark it so BR can finish onboarding." />
-      <MyWorkTabs v={v} active="/br/catalogues" />
+      {/* BR head and Super Admin see the Business Relations tabs; the catalogue team their "My work" tabs. */}
+      <BrTabs manager={manager} v={v} active="/br/catalogues" />
       <Card className="overflow-hidden">
         {rows.length ? (
           <table className="w-full text-sm">
