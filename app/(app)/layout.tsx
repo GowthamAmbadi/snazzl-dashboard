@@ -3,6 +3,7 @@ import { AppShell } from "@/components/shell/sidebar";
 import { createClient } from "@/lib/supabase/server";
 import { navFor } from "@/lib/nav";
 import { displayName, getViewer, isHead } from "@/lib/viewer";
+import { ServiceWorkerRegister } from "@/components/push/push-settings";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       unread={count ?? 0}
       user={{ name: displayName(viewer.profile), email: viewer.profile.email, avatar: viewer.profile.avatar_url, roleLabel: roles.join(" · ") }}
     >
+      <ServiceWorkerRegister />
       {children}
     </AppShell>
   );

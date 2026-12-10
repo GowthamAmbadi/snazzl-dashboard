@@ -5,6 +5,8 @@ export const env = {
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
   companyDomain: process.env.NEXT_PUBLIC_COMPANY_DOMAIN ?? "",
   devLogin: process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN === "true",
+  /** Public half of the push (VAPID) key pair; the private half stays on the server. */
+  vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "",
 };
 
 export function assertSupabaseEnv() {

@@ -16,6 +16,8 @@ import { getTasks, isOverdue } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import type { Notification, Task } from "@/lib/types";
 import { displayName, requireViewer } from "@/lib/viewer";
+import { PushSettings } from "@/components/push/push-settings";
+import { env } from "@/lib/env";
 
 export const metadata = { title: "My day" };
 
@@ -59,6 +61,7 @@ export default async function MyDayPage() {
         actions={v.isSuperAdmin && !v.setupComplete ? <LinkButton href="/setup">Finish setup</LinkButton>
           : member ? <LinkButton href="/tasks" variant="secondary">Add my task</LinkButton> : undefined} />
       <MyWorkTabs v={v} active="/my-day" />
+      <PushSettings vapidPublicKey={env.vapidPublicKey} compact />
 
       <div className="mb-[18px] grid grid-cols-2 gap-[18px] lg:grid-cols-4">
         {brMember ? (

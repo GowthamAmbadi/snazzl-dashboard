@@ -2,7 +2,9 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+// Open without sign-in: the login pages, the phone-app files, and the push endpoint (called by
+// the database and protected by its own shared secret).
+const PUBLIC_PATHS = ["/login", "/auth", "/sw.js", "/manifest.webmanifest", "/api/push"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to /login. */
 export async function updateSession(request: NextRequest) {
