@@ -85,6 +85,8 @@ export default async function DepartmentPage({
         title={dept.name}
         description={<>Department view · {headNames.length ? `${headNames.length > 1 ? "Heads" : "Head"}: ${headNames.join(", ")}` : v.isSuperAdmin ? <Link href="/admin/departments" className="text-accent-700 hover:underline">No head yet: make someone head</Link> : "No head yet"}</>}
         actions={<>
+          {/* Technology's dashboard: partner logins live here (Technology heads and Super Admins). */}
+          {dept.uses_projects && <LinkButton href="/partners" variant="secondary" size="lg">Partner access</LinkButton>}
           <SlideOver label="Quick add" variant="secondary" size="lg" title="Quick add several tasks" description="Type tasks like a spreadsheet. Enter adds a row.">
             <BulkTaskForm departmentId={dept.id} people={peopleOptions} projects={projectOptions} usesProjects={dept.uses_projects} />
           </SlideOver>

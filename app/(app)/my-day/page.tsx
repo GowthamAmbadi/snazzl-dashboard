@@ -63,7 +63,7 @@ export default async function MyDayPage() {
       <div className="mb-[18px] grid grid-cols-2 gap-[18px] lg:grid-cols-4">
         {brMember ? (
           <>
-            <StatCard label="My brands" value={myBrands.length} hint="On your lists" href="/br/brands" />
+            <StatCard label="My brands" value={myBrands.length} hint="Brands you own" href="/br/brands" />
             <StatCard label="Follow-ups" value={followUps.length} hint="Due today or earlier" tone={followUps.length ? "danger" : "default"} href="/br/brands?due=1" />
             <StatCard label="Documents to sign" value={myBrands.filter((b) => b.stage === "documents_to_be_signed").length} hint="Brands" />
             <StatCard label="Expenses pending" value={formatINR(pendingClaims)} hint="Awaiting payment" href="/claims" />

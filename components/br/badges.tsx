@@ -6,7 +6,7 @@ export function StageBadge({ stage }: { stage: BrandStage }) {
   return <Badge tone={s.tone}>{s.label}</Badge>;
 }
 export function CatalogueBadge({ status }: { status: CatalogueStatus }) {
-  const c = CATALOGUE.find((x) => x.value === status)!;
+  const c = CATALOGUE.find((x) => x.value === (status === "done" ? "done" : "pending"))!;
   return <Badge tone={c.tone}>{c.label}</Badge>;
 }
 export function PartnerStatusBadge({ status }: { status: PartnerStatus }) {

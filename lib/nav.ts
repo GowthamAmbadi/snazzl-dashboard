@@ -19,12 +19,11 @@ function memberships(v: Viewer) {
 /** The tabs inside "My work" for a team member (the sample's member view). */
 export function myWorkTabs(v: Viewer): Tab[] {
   const m = memberships(v);
+  // Business Relations members have their own "Business Relations" section in the sidebar.
   const tabs: Tab[] = [{ href: "/my-day", label: "My day" }];
-  if (m.br) tabs.push({ href: "/br/brands", label: "My brands" });
   tabs.push({ href: "/tasks", label: "My tasks" });
   if (m.projects) tabs.push({ href: "/projects", label: "Projects" });
-  if (m.br) tabs.push({ href: "/br/onboarded", label: "Onboarded" }, { href: "/br/credentials", label: "Partners" });
-  if (m.catalogue) tabs.push({ href: "/br/catalogues", label: "Catalogues" });
+  if (m.catalogue && !m.br) tabs.push({ href: "/br/catalogues", label: "Catalogues" });
   tabs.push({ href: "/meetings", label: "Meetings" });
   tabs.push({ href: "/claims", label: m.br ? "My expenses" : "Claims" });
   return tabs;
@@ -34,7 +33,8 @@ export function myWorkTabs(v: Viewer): Tab[] {
 export function navFor(v: Viewer): NavSection[] {
   if (isTeamMember(v)) {
     const tabs = myWorkTabs(v);
-    const items: NavItem[] = [{ href: "/my-day", label: "My work", match: [...tabs.map((t) => t.href), "/tasks/", "/br/brands/", "/notifications"] }];
+    const items: NavItem[] = [{ href: "/my-day", label: "My work", match: [...tabs.map((t) => t.href), "/tasks/", "/notifications"] }];
+    if (memberships(v).br) items.push({ href: "/br", label: "Business Relations" });
     return [{ items }];
   }
 
@@ -64,6 +64,8 @@ export function navFor(v: Viewer): NavSection[] {
   const catalogueHead = v.departments.some((d) => d.catalogue_team && v.headOf.includes(d.id));
   const brHead = v.departments.some((d) => d.kind === "business_relations" && v.headOf.includes(d.id));
   if (catalogueHead || brHead || v.isSuperAdmin) items.push({ href: "/br/catalogues", label: "Catalogues" });
+  // Partner access (partner logins): Technology heads and Super Admins.
+  if (v.isSuperAdmin || v.departments.some((d) => d.uses_projects && v.headOf.includes(d.id))) items.push({ href: "/partners", label: "Partner access" });
 
   const sections: NavSection[] = [{ items }, { title: "You", items: [{ href: "/my-day", label: "My day" }, { href: "/claims", label: "My claims" }] }];
   if (v.isSuperAdmin) {

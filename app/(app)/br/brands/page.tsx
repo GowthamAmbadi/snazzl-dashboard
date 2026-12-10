@@ -16,14 +16,13 @@ export const metadata = { title: "Brand acquisition" };
 
 export default async function BrandsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const { v, isManager, supabase, lists, listMembers, people } = await brContext();
+  const { v, isManager, supabase, listMembers, team, ownerNames } = await brContext();
   let q = supabase.from("brands").select("*").order("next_follow_up", { ascending: true, nullsFirst: false }).order("name").limit(3000);
-  if (sp.list) q = q.eq("list_id", sp.list);
   if (sp.stage) q = q.eq("stage", sp.stage);
   if (sp.q) q = q.ilike("name", `%${sp.q.replace(/[%_]/g, "")}%`);
   const today = todayIST();
   if (sp.due === "1") q = q.lte("next_follow_up", today);
-  // Head's "filter by person": brands on the lists that person belongs to.
+  // Head's "filter by person": brands that person owns.
   let personLists: string[] | null = null;
   if (sp.person) {
     personLists = listMembers.filter((m) => m.user_id === sp.person).map((m) => m.list_id);
@@ -31,33 +30,29 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
   }
   const { data } = await q;
   const brands = (data ?? []) as Brand[];
-  const listName = new Map(lists.map((l) => [l.id, l.name]));
-  const myLists = isManager ? lists : lists.filter((l) => listMembers.some((m) => m.list_id === l.id && m.user_id === v.id));
-  const brPeople = [...new Set(listMembers.map((m) => m.user_id))].map((id) => people.byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p)
-    .sort((a, b) => displayName(a).localeCompare(displayName(b)));
-  const filtered = Boolean(sp.list || sp.stage || sp.q || sp.due || sp.person);
+  const me = { id: v.id, name: displayName(v.profile) };
+  const teamOpts = team.map((t) => ({ id: t.id, name: t.name }));
+  const inTeam = team.some((t) => t.id === v.id);
+  // Owner of each brand, for the head's Edit form (the person on the brand's list).
+  const ownerId = (listId: string) => { const m = listMembers.filter((x) => x.list_id === listId); return m.length === 1 ? m[0].user_id : undefined; };
+  const filtered = Boolean(sp.stage || sp.q || sp.due || sp.person);
 
   return (
     <>
-      <PageHeader title={isManager ? "Business Relations" : "My brands"}
-        description={isManager ? "Brand acquisition · every list. Filter by person to see someone's brands." : "Brands on your lists. Partners on a shared list see the same records and each other's updates."}
-        actions={myLists.length > 0 ? (
-          <SlideOver label={isManager ? "Add lead" : "Add brand"} size="lg" title="Add a brand" description="It starts at Not set; change the stage (with a remark) on its page.">
-            <BrandForm lists={myLists} />
+      <PageHeader title="Business Relations"
+        description={isManager ? "Brand acquisition · every team member's leads. Filter by person to see someone's brands." : "Brand acquisition · your leads."}
+        actions={isManager || inTeam ? (
+          <SlideOver label="Add lead" size="lg" title="Add a lead" description="It starts at Not set; change the stage (with a remark) on its page.">
+            <BrandForm team={teamOpts} me={me} canPickOwner={isManager} today={today} />
           </SlideOver>
         ) : undefined} />
-      <BrTabs active="/br/brands" manager={isManager} v={v} />
+      <BrTabs active="/br/brands" manager={isManager} />
 
       <form action="/br/brands" className="mb-4 flex flex-wrap gap-2">
         <input key={sp.q ?? ""} name="q" defaultValue={sp.q ?? ""} placeholder="Search brand" aria-label="Search brand" className="h-8 w-44 rounded-lg border border-slate-200 bg-white px-2.5 text-sm" />
         {isManager && (
           <select key={`p${sp.person ?? ""}`} name="person" defaultValue={sp.person ?? ""} aria-label="Person" className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm">
-            <option value="">Everyone</option>{brPeople.map((p) => <option key={p.id} value={p.id}>{displayName(p)}</option>)}
-          </select>
-        )}
-        {myLists.length > 1 && (
-          <select key={`l${sp.list ?? ""}`} name="list" defaultValue={sp.list ?? ""} aria-label="List" className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm">
-            <option value="">All lists</option>{myLists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            <option value="">Everyone</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
         <select key={`s${sp.stage ?? ""}`} name="stage" defaultValue={sp.stage ?? ""} aria-label="Stage" className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm">
@@ -77,7 +72,7 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
                 <th className="px-4 py-2 font-medium">Brand</th><th className="px-3 py-2 font-medium">Stage</th><th className="px-3 py-2 font-medium">Remarks</th>
                 <th className="px-3 py-2 font-medium">Lead</th><th className="px-3 py-2 font-medium">Phone</th><th className="px-3 py-2 font-medium">Lead status</th>
                 <th className="px-3 py-2 font-medium">Last contacted</th><th className="px-3 py-2 font-medium">Next follow-up</th><th className="px-3 py-2 font-medium">Snazzl. POC</th>
-                <th className="px-3 py-2 font-medium">Location</th><th className="px-3 py-2 font-medium">Sheet</th>{isManager && <th className="px-4 py-2 font-medium">List</th>}
+                <th className="px-3 py-2 font-medium">Location</th>{isManager && <th className="px-3 py-2 font-medium">Owner</th>}<th className="px-4 py-2 font-medium" />
               </tr></thead>
               <tbody className="divide-y divide-slate-50">
                 {brands.map((b) => (
@@ -92,8 +87,12 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
                     <td className={`whitespace-nowrap px-3 py-2.5 ${b.next_follow_up && b.next_follow_up <= today ? "font-medium text-red-600" : "text-slate-600"}`}>{formatDate(b.next_follow_up)}</td>
                     <td className="px-3 py-2.5 text-slate-600">{b.poc}</td>
                     <td className="px-3 py-2.5 text-slate-600">{b.location}</td>
-                    <td className="px-3 py-2.5 text-xs text-slate-500">{b.sheet}</td>
-                    {isManager && <td className="px-4 py-2.5 text-xs text-slate-500">{listName.get(b.list_id)}</td>}
+                    {isManager && <td className="px-3 py-2.5 text-xs text-slate-600">{ownerNames(b.list_id)}</td>}
+                    <td className="px-4 py-2.5 text-right">
+                      <SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${b.name}`} description="Every field is required. Change the stage on the brand's page.">
+                        <BrandForm brand={b} team={teamOpts} me={me} canPickOwner={isManager} ownerId={ownerId(b.list_id)} today={today} />
+                      </SlideOver>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -101,7 +100,7 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
           </div>
         ) : (
           <EmptyState icon={Store} title={filtered ? "No brands match" : "No brands yet"}
-            description={filtered ? "Try clearing the filters." : myLists.length ? "Add one above, or ask your admin to run the Excel import." : "You're not on a brand list yet. Ask your head to add you."} />
+            description={filtered ? "Try clearing the filters." : "Add your first lead with the button above."} />
         )}
       </Card>
       <p className="mt-2 text-xs text-slate-400">{brands.length} brand{brands.length === 1 ? "" : "s"}</p>

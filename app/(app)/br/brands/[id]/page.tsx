@@ -2,36 +2,37 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
-import { CatalogueBadge, PartnerStatusBadge, StageBadge } from "@/components/br/badges";
+import { CatalogueBadge, StageBadge } from "@/components/br/badges";
 import { BrandForm, StageForm } from "@/components/br/forms";
 import { stageInfo, type Brand, type BrandStage } from "@/lib/br";
 import { brContext } from "@/lib/br-data";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, todayIST } from "@/lib/format";
 import { displayName } from "@/lib/viewer";
 
 export default async function BrandPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { isManager, supabase, lists, people } = await brContext();
+  const { v, isManager, supabase, listMembers, people, team, ownerNames } = await brContext();
   const { data } = await supabase.from("brands").select("*").eq("id", id).maybeSingle();
   if (!data) notFound(); // RLS: brands on other people's lists simply don't exist for you
   const b = data as Brand;
-  const [{ data: history }, { data: ob }, { data: cr }] = await Promise.all([
+  const [{ data: history }, { data: ob }] = await Promise.all([
     supabase.from("brand_stage_history").select("*").eq("brand_id", id).order("changed_at", { ascending: false }),
-    supabase.from("onboarded_brands").select("catalogue_status, commission_pct, category").eq("brand_id", id).maybeSingle(),
-    supabase.from("partner_credentials").select("status").eq("brand_id", id).maybeSingle(),
+    supabase.from("onboarded_brands").select("catalogue_status, commission_pct, category, app_integration").eq("brand_id", id).maybeSingle(),
   ]);
-  const listName = lists.find((l) => l.id === b.list_id)?.name;
+  const owner = ownerNames(b.list_id);
+  const onList = listMembers.filter((m) => m.list_id === b.list_id);
 
   return (
     <>
       <PageHeader breadcrumb={<Link href="/br/brands" className="hover:text-slate-800">{isManager ? "Brand acquisition" : "My brands"}</Link>}
         title={<span className="flex flex-wrap items-center gap-2">{b.name}<StageBadge stage={b.stage} /></span>}
-        description={[listName ? `List: ${listName}` : "", b.poc ? `POC: ${b.poc}` : "", b.location].filter(Boolean).join(" · ")} />
+        description={[owner ? `Owner: ${owner}` : "", b.poc ? `POC: ${b.poc}` : "", b.location].filter(Boolean).join(" · ")} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-6">
           <Card>
-            <CardHeader title="Details" description="Partners on this list see the same record." />
-            <CardBody><BrandForm brand={b} lists={lists} canMove={isManager} /></CardBody>
+            <CardHeader title="Details" description="Every field is required." />
+            <CardBody><BrandForm brand={b} team={team.map((t) => ({ id: t.id, name: t.name }))} me={{ id: v.id, name: displayName(v.profile) }}
+              canPickOwner={isManager} ownerId={onList.length === 1 ? onList[0].user_id : undefined} today={todayIST()} /></CardBody>
           </Card>
           <Card>
             <CardHeader title="Stage history" description="Every change, with who made it and why. It can't be edited or deleted." />
@@ -56,14 +57,14 @@ export default async function BrandPage({ params }: { params: Promise<{ id: stri
             <CardHeader title="Change stage" description={`Now: ${stageInfo(b.stage).label}`} />
             <CardBody><StageForm brandId={b.id} current={b.stage} /></CardBody>
           </Card>
-          {(ob || cr) && (
+          {ob && (
             <Card>
               <CardHeader title="Onboarding" />
               <CardBody className="space-y-2 text-sm">
-                {ob && <p className="flex items-center justify-between">Catalogue <CatalogueBadge status={ob.catalogue_status} /></p>}
-                {ob && <p className="flex items-center justify-between">Commission <span>{ob.commission_pct === null ? "Not set" : `${ob.commission_pct}%`}</span></p>}
-                {cr && <p className="flex items-center justify-between">Partner <PartnerStatusBadge status={cr.status} /></p>}
-                <p className="flex gap-3 pt-1 text-xs"><Link href="/br/onboarded" className="text-accent-700 hover:underline">Onboarded brands</Link><Link href="/br/credentials" className="text-accent-700 hover:underline">Partner credentials</Link></p>
+                <p className="flex items-center justify-between">Catalogue <CatalogueBadge status={ob.catalogue_status} /></p>
+                <p className="flex items-center justify-between">App integration <span>{ob.app_integration ? "Yes" : "No"}</span></p>
+                <p className="flex items-center justify-between">Commission <span>{ob.commission_pct === null ? "Not set" : `${ob.commission_pct}%`}</span></p>
+                <p className="flex gap-3 pt-1 text-xs"><Link href="/br/onboarded" className="text-accent-700 hover:underline">Onboarded brands</Link><Link href="/br/catalogues" className="text-accent-700 hover:underline">Catalogues</Link></p>
               </CardBody>
             </Card>
           )}

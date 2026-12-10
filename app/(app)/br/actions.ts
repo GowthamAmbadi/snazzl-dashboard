@@ -4,30 +4,44 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { friendlyError, optStr, str, type ActionState } from "@/lib/actions";
 
+type Supa = Awaited<ReturnType<typeof createClient>>;
 const refresh = () => revalidatePath("/", "layout");
-const date = z.iso.date().nullable();
+const req = (label: string, max = 300) => z.string().trim().min(1, `Fill in ${label}`).max(max);
 
+// Every field is required when adding or editing a lead.
 const brandSchema = z.object({
-  name: z.string().trim().min(1, "Enter the brand name").max(200),
-  lead_name: z.string().max(200), lead_role: z.string().max(200), phone: z.string().max(60),
-  lead_status: z.string().max(500), last_contacted: date, next_follow_up: date,
-  poc: z.string().max(200), location: z.string().max(300), sheet: z.string().max(100),
+  name: req("the brand name", 200),
+  lead_name: req("the lead name", 200), lead_role: req("the role", 200), phone: req("the phone number", 60),
+  lead_status: req("the lead status", 500),
+  last_contacted: z.iso.date("Fill in Last contacted (DD/MM/YYYY)"),
+  next_follow_up: z.iso.date("Fill in Next follow-up (DD/MM/YYYY)"),
+  poc: req("the Snazzl. POC", 200), location: req("the location"),
 });
 
 function readBrand(form: FormData) {
   return brandSchema.safeParse({
     name: str(form, "name"), lead_name: str(form, "lead_name"), lead_role: str(form, "lead_role"), phone: str(form, "phone"),
-    lead_status: str(form, "lead_status"), last_contacted: optStr(form, "last_contacted"), next_follow_up: optStr(form, "next_follow_up"),
-    poc: str(form, "poc"), location: str(form, "location"), sheet: str(form, "sheet"),
+    lead_status: str(form, "lead_status"), last_contacted: str(form, "last_contacted"), next_follow_up: str(form, "next_follow_up"),
+    poc: str(form, "poc"), location: str(form, "location"),
   });
+}
+
+/** The owner's personal brand list (the database checks who may add for whom). */
+async function listForOwner(supabase: Supa, ownerId: string): Promise<{ id?: string; error?: string }> {
+  if (!ownerId) return { error: "Choose the owner." };
+  const { data, error } = await supabase.rpc("brand_list_for_owner", { p_user: ownerId });
+  if (error) return { error: friendlyError(error) };
+  return { id: data as string };
 }
 
 export async function createBrand(_: ActionState, form: FormData): Promise<ActionState> {
   const p = readBrand(form);
   if (!p.success) return { error: p.error.issues[0]?.message };
   const supabase = await createClient();
-  const { error } = await supabase.from("brands").insert({ ...p.data, list_id: str(form, "list_id") });
-  if (error) return { error: error.code === "23505" ? "This brand is already on a list (one record per brand)." : friendlyError(error) };
+  const list = await listForOwner(supabase, str(form, "owner_id"));
+  if (list.error) return { error: list.error };
+  const { error } = await supabase.from("brands").insert({ ...p.data, list_id: list.id });
+  if (error) return { error: error.code === "23505" ? "This brand already exists (one record per brand)." : friendlyError(error) };
   refresh();
   return { ok: true, message: "Brand added." };
 }
@@ -36,9 +50,16 @@ export async function updateBrand(_: ActionState, form: FormData): Promise<Actio
   const p = readBrand(form);
   if (!p.success) return { error: p.error.issues[0]?.message };
   const supabase = await createClient();
-  const listId = optStr(form, "list_id");
+  // Only the head changes the owner (the field is shown only to them).
+  const ownerId = optStr(form, "owner_id");
+  let listId: string | undefined;
+  if (ownerId) {
+    const list = await listForOwner(supabase, ownerId);
+    if (list.error) return { error: list.error };
+    listId = list.id;
+  }
   const { error, count } = await supabase.from("brands").update({ ...p.data, ...(listId ? { list_id: listId } : {}) }, { count: "exact" }).eq("id", str(form, "id"));
-  if (error) return { error: error.code === "23505" ? "Another record already has that brand name." : friendlyError(error) };
+  if (error) return { error: error.code === "23505" ? "Another brand already has that name." : friendlyError(error) };
   if (!count) return { error: "You can't edit this brand." };
   refresh();
   return { ok: true, message: "Saved." };
@@ -54,33 +75,94 @@ export async function changeStage(_: ActionState, form: FormData): Promise<Actio
   return { ok: true, message: "Stage changed. The change is recorded in the history." };
 }
 
+// Onboarded brands: every field is required.
+const onboardedSchema = z.object({
+  category: z.enum(["men", "women", "kids", "mixed", "other"], { message: "Choose the category" }),
+  contact: req("the contact"), area: req("the area"),
+  map_link: z.url({ message: "Enter the map link (https://…)", protocol: /^https?$/ }),
+  onboarded_on: z.iso.date("Fill in Onboarded on (DD/MM/YYYY)"),
+  agreement: req("the agreement"),
+  commission_pct: z.coerce.number({ message: "Enter the commission %" }).min(0, "Commission must be 0–100%").max(100, "Commission must be 0–100%"),
+  catalogue_done: z.enum(["yes", "no"], { message: "Choose Catalogue: Done or Not done" }),
+  app_integration: z.enum(["yes", "no"], { message: "Choose App integration: Yes or No" }),
+});
+
+function readOnboarded(form: FormData) {
+  return onboardedSchema.safeParse({
+    category: str(form, "category") || undefined, contact: str(form, "contact"), area: str(form, "area"), map_link: str(form, "map_link"),
+    onboarded_on: str(form, "onboarded_on"), agreement: str(form, "agreement"),
+    commission_pct: str(form, "commission_pct") === "" ? undefined : str(form, "commission_pct"),
+    catalogue_done: str(form, "catalogue_done") || undefined, app_integration: str(form, "app_integration") || undefined,
+  });
+}
+
 export async function updateOnboarded(_: ActionState, form: FormData): Promise<ActionState> {
-  const pct = str(form, "commission_pct");
-  const commission = pct === "" ? null : Number(pct);
-  if (commission !== null && !(commission >= 0 && commission <= 100)) return { error: "Commission must be between 0 and 100%." };
+  const p = readOnboarded(form);
+  if (!p.success) return { error: p.error.issues[0]?.message };
+  const { catalogue_done, app_integration, ...rest } = p.data;
   const supabase = await createClient();
-  const { error, count } = await supabase.from("onboarded_brands").update({
-    category: optStr(form, "category"), contact: str(form, "contact"), area: str(form, "area"), map_link: str(form, "map_link"),
-    onboarded_on: str(form, "onboarded_on") || undefined, agreement: str(form, "agreement"), commission_pct: commission,
-    catalogue_status: str(form, "catalogue_status") || "pending",
-  }, { count: "exact" }).eq("id", str(form, "id"));
+  const { data: row, error, count } = await supabase.from("onboarded_brands")
+    .update({ ...rest, app_integration: app_integration === "yes" }, { count: "exact" }).eq("id", str(form, "id")).select("brand_id").maybeSingle();
   if (error) return { error: friendlyError(error) };
-  if (!count) return { error: "You can't edit this record." };
+  if (!count || !row) return { error: "You can't edit this record." };
+  // Catalogue status goes through set_catalogue, which also moves a waiting partner on.
+  const c = await supabase.rpc("set_catalogue", { p_brand: row.brand_id, p_done: catalogue_done === "yes", p_app: app_integration === "yes" });
+  if (c.error) return { error: friendlyError(c.error) };
   refresh();
   return { ok: true, message: "Saved." };
 }
 
-export async function updateCredential(_: ActionState, form: FormData): Promise<ActionState> {
+export async function addOnboardedBrand(_: ActionState, form: FormData): Promise<ActionState> {
+  const name = str(form, "name");
+  if (!name) return { error: "Fill in the brand name" };
+  const ownerId = str(form, "owner_id");
+  if (!ownerId) return { error: "Choose the owner." };
+  const p = readOnboarded(form);
+  if (!p.success) return { error: p.error.issues[0]?.message };
+  const d = p.data;
   const supabase = await createClient();
-  const status = optStr(form, "status");
-  const { error, count } = await supabase.from("partner_credentials").update({
-    contact_name: str(form, "contact_name"), email: str(form, "email"), phone: str(form, "phone"), map_link: str(form, "map_link"),
-    ...(status ? { status } : {}),
-  }, { count: "exact" }).eq("id", str(form, "id"));
+  const { error } = await supabase.rpc("add_onboarded_brand", {
+    p_name: name, p_owner: ownerId, p_category: d.category, p_contact: d.contact, p_area: d.area, p_map_link: d.map_link,
+    p_onboarded_on: d.onboarded_on, p_agreement: d.agreement, p_commission: d.commission_pct,
+    p_catalogue_done: d.catalogue_done === "yes", p_app_integration: d.app_integration === "yes",
+  });
+  if (error) return { error: error.code === "23505" ? "This brand already exists (one record per brand)." : friendlyError(error) };
+  refresh();
+  return { ok: true, message: `${name} added as onboarded.` };
+}
+
+export async function saveCatalogue(_: ActionState, form: FormData): Promise<ActionState> {
+  const done = str(form, "catalogue_done"), app = str(form, "app_integration");
+  if (!["yes", "no"].includes(done) || !["yes", "no"].includes(app)) return { error: "Choose Catalogue and App integration." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_catalogue", { p_brand: str(form, "brand_id"), p_done: done === "yes", p_app: app === "yes" });
+  if (error) return { error: friendlyError(error) };
+  refresh();
+  return { ok: true, message: "Catalogue saved." };
+}
+
+// ---------- Partner access (Technology head and Super Admins) ----------
+const credentialSchema = z.object({
+  contact_name: req("the contact"), email: z.email("Enter a valid email"), phone: req("the phone", 60),
+  map_link: z.url({ message: "Enter the map link (https://…)", protocol: /^https?$/ }),
+  status: z.enum(["details_needed", "ready_to_onboard", "onboarded"], { message: "Choose the status" }),
+});
+
+export async function updateCredential(_: ActionState, form: FormData): Promise<ActionState> {
+  const p = credentialSchema.safeParse({
+    contact_name: str(form, "contact_name"), email: str(form, "email"), phone: str(form, "phone"),
+    map_link: str(form, "map_link"), status: str(form, "status") || undefined,
+  });
+  if (!p.success) return { error: p.error.issues[0]?.message };
+  const supabase = await createClient();
+  const { data: cur } = await supabase.from("partner_credentials").select("has_password").eq("id", str(form, "id")).maybeSingle();
+  const password = form.get("password");
+  const hasNew = typeof password === "string" && password.length > 0;
+  if (cur && !cur.has_password && !hasNew) return { error: "Enter the partner's password." };
+  const { error, count } = await supabase.from("partner_credentials").update(p.data, { count: "exact" }).eq("id", str(form, "id"));
   if (error) return { error: friendlyError(error) };
   if (!count) return { error: "You can't edit this partner." };
-  const password = form.get("password");
-  if (typeof password === "string" && password.length > 0) {
+  if (hasNew) {
     const r = await supabase.rpc("set_partner_password", { p_credential: str(form, "id"), p_password: password });
     if (r.error) return { error: friendlyError(r.error) };
   }
@@ -88,45 +170,10 @@ export async function updateCredential(_: ActionState, form: FormData): Promise<
   return { ok: true, message: "Saved." };
 }
 
-/** Returns one password to the Super Admin / BR head (the database logs the view). */
+/** Returns one password to the Technology head / a Super Admin (the database logs the view). */
 export async function revealPassword(credentialId: string): Promise<{ password?: string; error?: string }> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("reveal_partner_password", { p_credential: credentialId });
   if (error) return { error: friendlyError(error) };
   return { password: data as string };
-}
-
-export async function markCatalogueUpdated(_: ActionState, form: FormData): Promise<ActionState> {
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("mark_catalogue_updated", { p_credential: str(form, "id") });
-  if (error) return { error: friendlyError(error) };
-  refresh();
-  return { ok: true, message: "Marked ready to onboard." };
-}
-
-// ---------- Lists ----------
-export async function createList(_: ActionState, form: FormData): Promise<ActionState> {
-  const name = str(form, "name");
-  if (!name) return { error: "Name the list (e.g. \"Ankith, Rohan\")." };
-  const supabase = await createClient();
-  const { error } = await supabase.from("brand_lists").insert({ name });
-  if (error) return { error: error.code === "23505" ? "A list with that name exists." : friendlyError(error) };
-  refresh();
-  return { ok: true, message: "List created." };
-}
-
-export async function addListMember(_: ActionState, form: FormData): Promise<ActionState> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("brand_list_members").insert({ list_id: str(form, "list_id"), user_id: str(form, "user_id") });
-  if (error) return { error: friendlyError(error) };
-  refresh();
-  return { ok: true };
-}
-
-export async function removeListMember(_: ActionState, form: FormData): Promise<ActionState> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("brand_list_members").delete().eq("list_id", str(form, "list_id")).eq("user_id", str(form, "user_id"));
-  if (error) return { error: friendlyError(error) };
-  refresh();
-  return { ok: true };
 }

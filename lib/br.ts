@@ -21,11 +21,12 @@ export const CATEGORIES: { value: BrandCategory; label: string }[] = [
   { value: "men", label: "Men" }, { value: "women", label: "Women" }, { value: "kids", label: "Kids" },
   { value: "mixed", label: "Mixed" }, { value: "other", label: "Other" },
 ];
+/** Catalogue is Done or Not done ("half done" from old records counts as not done). */
 export const CATALOGUE: { value: CatalogueStatus; label: string; tone: Tone }[] = [
-  { value: "pending", label: "Pending", tone: "slate" },
-  { value: "half_done", label: "Half done", tone: "amber" },
+  { value: "pending", label: "Not done", tone: "slate" },
   { value: "done", label: "Done", tone: "green" },
 ];
+export const catalogueLabel = (s: CatalogueStatus) => (s === "done" ? "Done" : "Not done");
 // Partner status colours from the brief: orange, blue, green (always with a label).
 export const PARTNER_STATUS: { value: PartnerStatus; label: string; tone: Tone; hint: string }[] = [
   { value: "details_needed", label: "Details needed", tone: "orange", hint: "BR updates partner details" },
@@ -41,7 +42,7 @@ export interface Brand {
 export interface BrandList { id: string; name: string }
 export interface Onboarded {
   id: string; brand_id: string; category: BrandCategory | null; contact: string; area: string; map_link: string;
-  onboarded_on: string; agreement: string; commission_pct: number | null; catalogue_status: CatalogueStatus;
+  onboarded_on: string; agreement: string; commission_pct: number | null; catalogue_status: CatalogueStatus; app_integration: boolean;
 }
 export interface Credential {
   id: string; brand_id: string; contact_name: string; email: string; phone: string; map_link: string; status: PartnerStatus; has_password: boolean;

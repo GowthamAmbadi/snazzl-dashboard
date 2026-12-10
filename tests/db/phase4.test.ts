@@ -5,7 +5,7 @@ import { as, asOwner, asService, createDb, createDepartment, createUser, type Db
 
 let db: Db;
 const d = {} as Record<"br" | "ops" | "tech", string>;
-const u = {} as Record<"admin" | "brHead" | "ankith" | "rohan" | "aabh" | "ops" | "dev" | "fin", string>;
+const u = {} as Record<"techHead" | "admin" | "brHead" | "ankith" | "rohan" | "aabh" | "ops" | "dev" | "fin", string>;
 const list = {} as Record<"shared" | "solo", string>;
 let brandA: string;   // on the shared "Ankith, Rohan" list
 let brandB: string;   // on Aabhhieshek's own list
@@ -37,6 +37,7 @@ beforeAll(async () => {
   u.aabh = await createUser(db, { email: "aabh@snazzl.in", department: d.br });
   u.ops = await createUser(db, { email: "ops@snazzl.in", department: d.ops });
   u.dev = await createUser(db, { email: "dev@snazzl.in", department: d.tech });
+  u.techHead = await createUser(db, { email: "techhead@snazzl.in", department: d.tech, head: true });
   u.fin = await createUser(db, { email: "fin@snazzl.in", department: d.tech, finance: true });
 });
 
@@ -110,7 +111,9 @@ describe("stage changes need a remark and are kept forever", () => {
     await as(db, u.rohan).rows(`select change_brand_stage($1, 'onboarded', 'Agreement signed, 18% commission')`, [brandA]);
     const o = await as(db, u.ankith).rows<{ contact: string; catalogue_status: string }>(`select contact, catalogue_status from onboarded_brands where brand_id = $1`, [brandA]);
     expect(o).toEqual([{ contact: "Meera", catalogue_status: "pending" }]);
-    const c = await as(db, u.ankith).rows<{ id: string; status: string; has_password: boolean }>(`select id, status, has_password from partner_credentials where brand_id = $1`, [brandA]);
+    // Partner records are for Technology now: the BR team doesn't see them, the Tech head does.
+    expect(await as(db, u.ankith).rows(`select id from partner_credentials where brand_id = $1`, [brandA])).toHaveLength(0);
+    const c = await as(db, u.techHead).rows<{ id: string; status: string; has_password: boolean }>(`select id, status, has_password from partner_credentials where brand_id = $1`, [brandA]);
     expect(c[0].status).toBe("details_needed");
     cred = c[0].id;
     expect(await as(db, u.aabh).rows(`select id from onboarded_brands`)).toHaveLength(0);
@@ -121,37 +124,45 @@ describe("stage changes need a remark and are kept forever", () => {
   });
 });
 
-describe("partner passwords", () => {
-  it("only the Super Admin and BR head set passwords; nobody can read the encrypted table", async () => {
+describe("partner access (Technology head and Super Admins)", () => {
+  it("only the Technology head and Super Admins see partner records", async () => {
+    expect(await as(db, u.techHead).rows(`select id from partner_credentials`)).toHaveLength(1);
+    expect(await as(db, u.admin).rows(`select id from partner_credentials`)).toHaveLength(1);
+    for (const who of [u.brHead, u.ankith, u.rohan, u.ops, u.dev, u.fin]) {
+      expect(await as(db, who).rows(`select id from partner_credentials`)).toHaveLength(0);
+    }
+  });
+  it("only the Technology head and Super Admins set passwords; nobody can read the encrypted table", async () => {
     await denied(() => as(db, u.ankith).rows(`select set_partner_password($1, 'x')`, [cred]));
-    await as(db, u.brHead).rows(`select set_partner_password($1, 'S3cret!pass')`, [cred]);
-    for (const who of [u.admin, u.brHead, u.ankith, u.ops]) {
+    await denied(() => as(db, u.brHead).rows(`select set_partner_password($1, 'x')`, [cred]));
+    await denied(() => as(db, u.dev).rows(`select set_partner_password($1, 'x')`, [cred]));
+    await as(db, u.techHead).rows(`select set_partner_password($1, 'S3cret!pass')`, [cred]);
+    for (const who of [u.admin, u.techHead, u.brHead, u.ankith, u.ops]) {
       await denied(() => as(db, who).rows(`select * from partner_credential_secrets`));
     }
     const raw = await asOwner<{ enc: string }>(db, `select encode(password_enc, 'escape') as enc from partner_credential_secrets`);
     expect(raw[0].enc).not.toContain("S3cret!pass");
-    expect((await as(db, u.ankith).rows<{ has_password: boolean }>(`select has_password from partner_credentials where id = $1`, [cred]))[0].has_password).toBe(true);
+    expect((await as(db, u.techHead).rows<{ has_password: boolean }>(`select has_password from partner_credentials where id = $1`, [cred]))[0].has_password).toBe(true);
   });
-  it("revealing works only for the Super Admin and BR head, and every view is logged", async () => {
-    await denied(() => as(db, u.ankith).rows(`select reveal_partner_password($1)`, [cred]));
-    await denied(() => as(db, u.ops).rows(`select reveal_partner_password($1)`, [cred]));
-    await denied(() => as(db, u.fin).rows(`select reveal_partner_password($1)`, [cred]));
-    const r = await as(db, u.brHead).rows<{ p: string }>(`select reveal_partner_password($1) as p`, [cred]);
+  it("revealing works only for the Technology head and Super Admins, and every view is logged", async () => {
+    for (const who of [u.ankith, u.brHead, u.ops, u.fin, u.dev]) await denied(() => as(db, who).rows(`select reveal_partner_password($1)`, [cred]));
+    const r = await as(db, u.techHead).rows<{ p: string }>(`select reveal_partner_password($1) as p`, [cred]);
     expect(r[0].p).toBe("S3cret!pass");
     await as(db, u.admin).rows(`select reveal_partner_password($1)`, [cred]);
-    const log = await as(db, u.brHead).rows<{ action: string; user_id: string }>(`select action, user_id from credential_access_log order by at, id`);
+    const log = await as(db, u.techHead).rows<{ action: string; user_id: string }>(`select action, user_id from credential_access_log order by at, id`);
     expect(log.map((x) => x.action)).toEqual(["set", "view", "view"]);
-    expect(await as(db, u.ankith).rows(`select * from credential_access_log`)).toHaveLength(0);
+    expect(await as(db, u.brHead).rows(`select * from credential_access_log`)).toHaveLength(0);
   });
   it("the import (server) stores passwords encrypted and logs them as imported", async () => {
     await asService(db, `select set_partner_password($1, 'Imported#1')`, [cred]);
     const log = await asOwner<{ action: string }>(db, `select action from credential_access_log order by id desc limit 1`);
     expect(log[0].action).toBe("import");
   });
-  it("members can't flip the has-password flag or the status", async () => {
-    await as(db, u.ankith).affected(`update partner_credentials set has_password = false where id = $1`, [cred]);
+  it("BR people can't change partner records; nobody can flip the has-password flag directly", async () => {
+    expect(await as(db, u.ankith).affected(`update partner_credentials set status = 'onboarded' where id = $1`, [cred])).toBe(0);
+    expect(await as(db, u.brHead).affected(`update partner_credentials set status = 'onboarded' where id = $1`, [cred])).toBe(0);
+    await as(db, u.techHead).affected(`update partner_credentials set has_password = false where id = $1`, [cred]);
     expect((await asOwner<{ has_password: boolean }>(db, `select has_password from partner_credentials where id = $1`, [cred]))[0].has_password).toBe(true);
-    await denied(() => as(db, u.ankith).affected(`update partner_credentials set status = 'onboarded' where id = $1`, [cred]));
   });
 });
 
@@ -164,12 +175,12 @@ describe("Operations' catalogue queue", () => {
     expect(q[0].brand_name).toBe("Kalki Fashion");
     expect(await as(db, u.dev).rows(`select * from catalogue_queue()`)).toHaveLength(0);
   });
-  it("Operations marks the catalogue updated; then the BR head marks it onboarded", async () => {
+  it("Operations marks the catalogue updated; then the Technology head marks the partner onboarded", async () => {
     await denied(() => as(db, u.dev).rows(`select mark_catalogue_updated($1)`, [cred]));
     await as(db, u.ops).rows(`select mark_catalogue_updated($1)`, [cred]);
     expect((await asOwner<{ status: string }>(db, `select status from partner_credentials where id = $1`, [cred]))[0].status).toBe("ready_to_onboard");
     await denied(() => as(db, u.ops).rows(`select mark_catalogue_updated($1)`, [cred]));
-    expect(await as(db, u.brHead).affected(`update partner_credentials set status = 'onboarded' where id = $1`, [cred])).toBe(1);
+    expect(await as(db, u.techHead).affected(`update partner_credentials set status = 'onboarded' where id = $1`, [cred])).toBe(1);
   });
 });
 

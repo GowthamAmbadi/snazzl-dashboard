@@ -1,54 +1,89 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { PackageCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { CatalogueBadge, PartnerStatusBadge } from "@/components/br/badges";
-import { CatalogueUpdatedButton } from "@/components/br/forms";
-import type { CatalogueStatus, PartnerStatus } from "@/lib/br";
-import { isBrManager } from "@/lib/br-data";
-import { formatDate } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
-import { requireViewer } from "@/lib/viewer";
+import { SlideOver } from "@/components/ui/slide-over";
+import { AddOnboardedForm, CatalogueRowForm } from "@/components/br/forms";
 import { BrTabs } from "@/components/br/tabs";
+import { MyWorkTabs } from "@/components/shell/my-work-tabs";
+import { formatDate, todayIST } from "@/lib/format";
+import { getPeople } from "@/lib/queries";
+import { createClient } from "@/lib/supabase/server";
+import { displayName, requireViewer } from "@/lib/viewer";
 
 export const metadata = { title: "Catalogues" };
 
-/** Operations: partners waiting for catalogue work. No credential details are available here. */
+interface Row { brand_id: string; brand_name: string; list_id: string; catalogue_done: boolean; app_integration: boolean; onboarded_on: string; updated_at: string }
+
+/**
+ * One row per onboarded brand: Catalogue (Done / Not done) and App integration (Yes / No).
+ * BR members see their own brands; the BR head, Super Admins and the Operations catalogue
+ * team see all. BR people can add a brand here (it's created as onboarded).
+ */
 export default async function CataloguesPage() {
   const v = await requireViewer();
+  const br = v.departments.find((d) => d.kind === "business_relations");
+  const manager = v.isSuperAdmin || (!!br && v.headOf.includes(br.id));
+  const brMember = !!br && v.memberships.some((m) => m.department_id === br.id);
   const catalogueTeam = v.departments.some((d) => d.catalogue_team && v.memberships.some((m) => m.department_id === d.id));
-  const manager = isBrManager(v); // Super Admin or a Business Relations head
-  if (!catalogueTeam && !manager) redirect("/my-day");
+  if (!manager && !brMember && !catalogueTeam) redirect("/my-day");
   const supabase = await createClient();
-  const { data } = await supabase.rpc("catalogue_queue");
-  const rows = (data ?? []) as { credential_id: string; brand_name: string; contact: string | null; area: string | null; status: PartnerStatus; catalogue_status: CatalogueStatus | null; updated_at: string }[];
+  const [{ data }, { data: listMembers }, { data: brTeam }, people] = await Promise.all([
+    supabase.rpc("catalogue_rows"),
+    supabase.from("brand_list_members").select("list_id, user_id"),
+    br ? supabase.from("department_members").select("user_id").eq("department_id", br.id) : Promise.resolve({ data: [] }),
+    getPeople(supabase),
+  ]);
+  const rows = (data ?? []) as Row[];
+  const lm = (listMembers ?? []) as { list_id: string; user_id: string }[];
+  const owner = (listId: string) => lm.filter((m) => m.list_id === listId).map((m) => displayName(people.byId.get(m.user_id))).join(", ");
+  const team = ((brTeam ?? []) as { user_id: string }[]).map((m) => people.byId.get(m.user_id)).filter((p) => p?.active)
+    .map((p) => ({ id: p!.id, name: displayName(p) })).sort((a, b) => a.name.localeCompare(b.name));
+  const today = todayIST();
+  const isBr = manager || brMember;
+  const done = rows.filter((r) => r.catalogue_done).length;
+
   return (
     <>
-      <PageHeader title="Catalogues" description="Partners onboarded by Business Relations. When you have updated a partner's catalogue, mark it so BR can finish onboarding." />
-      {/* BR head and Super Admin see the Business Relations tabs; the catalogue team their "My work" tabs. */}
-      <BrTabs manager={manager} v={v} active="/br/catalogues" />
+      <PageHeader title={isBr ? "Business Relations" : "Catalogues"}
+        description={`Catalogues · ${done} of ${rows.length} done · ${rows.filter((r) => r.app_integration).length} with app integration`}
+        actions={isBr && (manager || team.some((t) => t.id === v.id)) ? (
+          <SlideOver label="Add" size="lg" title="Add an onboarded brand" description="Adds a catalogue row. The brand also appears in Brand acquisition (stage Onboarded) and Onboarded brands.">
+            <AddOnboardedForm team={team} me={{ id: v.id, name: displayName(v.profile) }} canPickOwner={manager} today={today} />
+          </SlideOver>
+        ) : undefined} />
+      {isBr ? <BrTabs manager={manager} active="/br/catalogues" /> : <MyWorkTabs v={v} active="/br/catalogues" />}
       <Card className="overflow-hidden">
         {rows.length ? (
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-slate-100 text-left text-xs text-slate-500">
-              <th className="px-5 py-2 font-medium">Brand</th><th className="px-3 py-2 font-medium">Contact</th><th className="px-3 py-2 font-medium">Area</th>
-              <th className="px-3 py-2 font-medium">Catalogue</th><th className="px-3 py-2 font-medium">Status</th><th className="px-5 py-2 font-medium" />
-            </tr></thead>
-            <tbody className="divide-y divide-slate-50">
-              {rows.map((r) => (
-                <tr key={r.credential_id}>
-                  <td className="px-5 py-2.5 font-medium text-slate-900">{r.brand_name}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{r.contact}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{r.area}</td>
-                  <td className="px-3 py-2.5">{r.catalogue_status && <CatalogueBadge status={r.catalogue_status} />}</td>
-                  <td className="px-3 py-2.5"><PartnerStatusBadge status={r.status} /><span className="block text-xs text-slate-400">since {formatDate(r.updated_at.slice(0, 10))}</span></td>
-                  <td className="px-5 py-2.5 text-right">{r.status === "details_needed" && <CatalogueUpdatedButton id={r.credential_id} />}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <EmptyState icon={PackageCheck} title="Nothing waiting" description="Partners appear here once Business Relations onboards a brand." />}
+          <div className="scroll-thin overflow-x-auto">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr className="border-b border-slate-100 text-left text-xs text-slate-500">
+                <th className="px-5 py-2 font-medium">Brand</th>{(manager || catalogueTeam) && <th className="px-3 py-2 font-medium">Owner</th>}
+                <th className="px-3 py-2 font-medium">Onboarded</th><th className="px-3 py-2 font-medium">Now</th>
+                <th className="px-5 py-2 text-right font-medium">Catalogue · App integration</th>
+              </tr></thead>
+              <tbody className="divide-y divide-slate-50">
+                {rows.map((r) => (
+                  <tr key={r.brand_id}>
+                    <td className="px-5 py-2.5 font-medium text-slate-900">{isBr ? <Link href={`/br/brands/${r.brand_id}`} className="hover:text-accent-700">{r.brand_name}</Link> : r.brand_name}</td>
+                    {(manager || catalogueTeam) && <td className="px-3 py-2.5 text-xs text-slate-600">{owner(r.list_id)}</td>}
+                    <td className="px-3 py-2.5 text-slate-600">{formatDate(r.onboarded_on)}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="flex flex-wrap gap-1.5">
+                        <Badge tone={r.catalogue_done ? "green" : "slate"}>{r.catalogue_done ? "Done" : "Not done"}</Badge>
+                        <Badge tone={r.app_integration ? "green" : "slate"}>App: {r.app_integration ? "Yes" : "No"}</Badge>
+                      </span>
+                    </td>
+                    <td className="px-5 py-2"><CatalogueRowForm brandId={r.brand_id} done={r.catalogue_done} app={r.app_integration} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <EmptyState icon={PackageCheck} title="No catalogues yet" description={isBr ? "Add a brand with the button above, or move a lead to Onboarded." : "Brands appear here once Business Relations onboards them."} />}
       </Card>
     </>
   );
