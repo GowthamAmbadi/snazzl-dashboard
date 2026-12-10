@@ -62,8 +62,10 @@ export function navFor(v: Viewer): NavSection[] {
     { href: "/people", label: "People" },
     { href: "/meetings", label: "Meetings" },
   );
+  // Catalogues: the catalogue team's head, the Business Relations head and the Super Admin.
   const catalogueHead = v.departments.some((d) => d.catalogue_team && v.headOf.includes(d.id));
-  if (catalogueHead) items.push({ href: "/br/catalogues", label: "Catalogues" });
+  const brHead = v.departments.some((d) => d.kind === "business_relations" && v.headOf.includes(d.id));
+  if (catalogueHead || brHead || v.isSuperAdmin) items.push({ href: "/br/catalogues", label: "Catalogues" });
 
   const sections: NavSection[] = [{ items }, { title: "You", items: [{ href: "/my-day", label: "My day" }, { href: "/claims", label: "My claims" }] }];
   if (v.isSuperAdmin) {
@@ -72,7 +74,6 @@ export function navFor(v: Viewer): NavSection[] {
       items: [
         { href: "/admin/users", label: "People & access" },
         { href: "/admin/departments", label: "Department settings" },
-        { href: "/admin/activity", label: "Activity log" },
         ...(v.setupComplete ? [] : [{ href: "/setup", label: "Finish setup" }]),
       ],
     });
