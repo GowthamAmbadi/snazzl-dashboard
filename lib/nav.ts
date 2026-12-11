@@ -26,6 +26,7 @@ export function myWorkTabs(v: Viewer): Tab[] {
   if (m.catalogue && !m.br) tabs.push({ href: "/br/catalogues", label: "Catalogues" });
   tabs.push({ href: "/meetings", label: "Meetings" });
   tabs.push({ href: "/claims", label: m.br ? "My expenses" : "Claims" });
+  tabs.push({ href: "/leave", label: "Leave & WFH" });
   return tabs;
 }
 
@@ -58,6 +59,8 @@ export function navFor(v: Viewer): NavSection[] {
     // Budgets are for Super Admins only; heads approve their team's claims instead.
     v.isSuperAdmin ? { href: "/budget", label: "Budget" } : { href: "/approvals", label: "Approvals" },
     { href: "/people", label: "People" },
+    // Attendance: marking, the register and leave/WFH approvals are for Super Admins only.
+    ...(v.isSuperAdmin ? [{ href: "/attendance", label: "Attendance" }] : []),
     { href: "/meetings", label: "Meetings" },
   );
   // Catalogues: the catalogue team's head, the Business Relations head and the Super Admin.
@@ -67,7 +70,7 @@ export function navFor(v: Viewer): NavSection[] {
   // Partner access (partner logins): Technology heads and Super Admins.
   if (v.isSuperAdmin || v.departments.some((d) => d.uses_projects && v.headOf.includes(d.id))) items.push({ href: "/partners", label: "Partner access" });
 
-  const sections: NavSection[] = [{ items }, { title: "You", items: [{ href: "/my-day", label: "My day" }, { href: "/claims", label: "My claims" }] }];
+  const sections: NavSection[] = [{ items }, { title: "You", items: [{ href: "/my-day", label: "My day" }, { href: "/claims", label: "My claims" }, { href: "/leave", label: "Leave & WFH" }] }];
   if (v.isSuperAdmin) {
     sections.push({
       title: "Admin",

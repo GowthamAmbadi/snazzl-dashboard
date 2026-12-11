@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OutTodayCard } from "@/components/attendance/out-today";
 import { redirect } from "next/navigation";
 import { CalendarDays, CircleCheck, Users, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -105,6 +106,8 @@ export default async function OverviewPage() {
           ? <StatCard label="Budget used" value={formatINR(cur.spent)} hint={cur.planned ? `of ${formatINR(cur.planned)} · ${Math.round((cur.spent / cur.planned) * 100)}%` : "No budget set this month"} href="/budget" />
           : <StatCard label="Claims to approve" value={money.length} hint={money.length ? `${formatINR(money.reduce((t, e) => t + e.amount, 0))} waiting` : "Nothing waiting"} href="/approvals" />}
       </div>
+
+      {v.isSuperAdmin && <OutTodayCard />}
 
       <Card className="mb-[18px]">
         <CardHeader title="Departments" />
