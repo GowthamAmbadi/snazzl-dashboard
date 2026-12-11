@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { Copy, Eye, EyeOff } from "lucide-react";
-import { addOnboardedBrand, changeStage, createBrand, moveBackToLeads, moveToOnboarded, revealPassword, saveCatalogue, updateBrand, updateCredential, updateOnboarded } from "@/app/(app)/br/actions";
+import { addOnboardedBrand, changeStage, createBrand, deleteBrand, moveBackToLeads, moveToOnboarded, revealPassword, saveCatalogue, updateBrand, updateCredential, updateOnboarded } from "@/app/(app)/br/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { DateField } from "@/components/ui/date-field";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -109,6 +109,29 @@ export function MoveToOnboardedForm({ brand, today }: { brand: Pick<Brand, "id" 
       </Field>
       <p className="text-xs text-slate-500 sm:col-span-2">Every field is required. The brand moves to Onboarded brands and Catalogues.</p>
       <div className="sm:col-span-2"><SubmitButton pendingText="Moving…">Move to onboarded</SubmitButton></div>
+    </ActionForm>
+  );
+}
+
+/** BR head / Super Admin: delete a brand completely (from Onboarded brands). */
+export function DeleteBrandForm({ brandId, name }: { brandId: string; name: string }) {
+  return (
+    <ActionForm action={deleteBrand} className="space-y-4">
+      <input type="hidden" name="brand_id" value={brandId} />
+      <input type="hidden" name="brand_name" value={name} />
+      <div className="rounded-lg bg-red-50 px-3 py-2.5 text-[13px] text-red-800">
+        <p className="font-medium">This deletes {name} for good:</p>
+        <ul className="mt-1 list-disc pl-5">
+          <li>its lead details, onboarding details and stage history</li>
+          <li>its MOU file and its catalogue row</li>
+          <li>its count towards the owner&apos;s onboarded target</li>
+        </ul>
+        <p className="mt-1.5">Its partner record in Partner access is kept. A copy of what was deleted is kept in the audit log.</p>
+      </div>
+      <Field label="Why? (required)" htmlFor={`del-${brandId}`}>
+        <Input id={`del-${brandId}`} name="reason" required maxLength={500} placeholder="e.g. Duplicate entry" autoComplete="off" />
+      </Field>
+      <SubmitButton variant="danger" pendingText="Deleting…">Delete {name}</SubmitButton>
     </ActionForm>
   );
 }

@@ -198,6 +198,21 @@ export async function removeMou(brandId: string): Promise<{ error?: string }> {
   return {};
 }
 
+/** BR head / Super Admin: delete a brand completely (with a reason; a copy goes to the audit log). */
+export async function deleteBrand(_: ActionState, form: FormData): Promise<ActionState> {
+  const id = str(form, "brand_id");
+  const reason = str(form, "reason");
+  if (!z.uuid().safeParse(id).success) return { error: "Brand not found." };
+  if (!reason) return { error: "Write why it is being deleted." };
+  const supabase = await createClient();
+  const { data: o } = await supabase.from("onboarded_brands").select("mou_path").eq("brand_id", id).maybeSingle();
+  const { error } = await supabase.rpc("delete_brand", { p_brand: id, p_reason: reason.slice(0, 500) });
+  if (error) return { error: friendlyError(error) };
+  if (o?.mou_path) await supabase.storage.from("mou").remove([o.mou_path]);
+  refresh();
+  return { ok: true, message: `${str(form, "brand_name") || "Brand"} deleted.` };
+}
+
 export async function saveCatalogue(_: ActionState, form: FormData): Promise<ActionState> {
   const done = str(form, "catalogue_done"), app = str(form, "app_integration");
   if (!["yes", "no"].includes(done) || !["yes", "no"].includes(app)) return { error: "Choose Catalogue and App integration." };
