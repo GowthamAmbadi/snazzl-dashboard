@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { CatalogueBadge } from "@/components/br/badges";
 import { AddOnboardedForm, OnboardedForm } from "@/components/br/forms";
 import { BrTabs } from "@/components/br/tabs";
+import { MouUpload } from "@/components/br/mou-upload";
 import { CATEGORIES, safeLink, type Onboarded } from "@/lib/br";
 import { brContext } from "@/lib/br-data";
 import { formatDate, todayIST } from "@/lib/format";
@@ -67,6 +68,7 @@ export default async function OnboardedPage() {
                       </>
                     ) : <span className="text-amber-700">Owner details missing: add them with Edit</span>}
                   </p>
+                  <div className="mt-1.5"><MouUpload brandId={o.brand_id} name={o.mou_path ? o.mou_name || "MOU" : null} compact /></div>
                   <div className="mt-1.5"><SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${b?.name ?? "onboarded brand"}`} description="Every field is required.">
                     <OnboardedForm o={o} today={today} />
                   </SlideOver></div>

@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { CatalogueBadge, StageBadge } from "@/components/br/badges";
 import { BrandForm, MoveBackForm, MoveToOnboardedForm, StageForm } from "@/components/br/forms";
 import { SlideOver } from "@/components/ui/slide-over";
+import { MouUpload } from "@/components/br/mou-upload";
 import { isOnboardedStage, stageInfo, type Brand, type BrandStage } from "@/lib/br";
 import { brContext } from "@/lib/br-data";
 import { formatDateTime, todayIST } from "@/lib/format";
@@ -18,7 +19,7 @@ export default async function BrandPage({ params }: { params: Promise<{ id: stri
   const b = data as Brand;
   const [{ data: history }, { data: ob }] = await Promise.all([
     supabase.from("brand_stage_history").select("*").eq("brand_id", id).order("changed_at", { ascending: false }),
-    supabase.from("onboarded_brands").select("catalogue_status, commission_pct, category, app_integration, owner_name, owner_phone, owner_email").eq("brand_id", id).maybeSingle(),
+    supabase.from("onboarded_brands").select("catalogue_status, commission_pct, category, app_integration, owner_name, owner_phone, owner_email, mou_path, mou_name").eq("brand_id", id).maybeSingle(),
   ]);
   const owner = ownerNames(b.list_id);
   const onList = listMembers.filter((m) => m.list_id === b.list_id);
@@ -81,6 +82,10 @@ export default async function BrandPage({ params }: { params: Promise<{ id: stri
                 <p className="flex items-center justify-between">Catalogue <CatalogueBadge status={ob.catalogue_status} /></p>
                 <p className="flex items-center justify-between">App integration <span>{ob.app_integration ? "Yes" : "No"}</span></p>
                 <p className="flex items-center justify-between">Commission <span>{ob.commission_pct === null ? "Not set" : `${ob.commission_pct}%`}</span></p>
+                <div className="border-t border-slate-100 pt-2">
+                  <p className="mb-1 text-xs text-slate-500">Signed MOU</p>
+                  <MouUpload brandId={b.id} name={ob.mou_path ? ob.mou_name || "MOU" : null} compact />
+                </div>
                 <div className="border-t border-slate-100 pt-2">
                   <p className="text-xs text-slate-500">Brand owner</p>
                   {ob.owner_name || ob.owner_phone || ob.owner_email ? (

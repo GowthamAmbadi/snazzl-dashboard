@@ -49,7 +49,16 @@ export interface Onboarded {
   onboarded_on: string; agreement: string; commission_pct: number | null; catalogue_status: CatalogueStatus; app_integration: boolean;
   /** The brand's own owner (not the Snazzl. team member who owns the lead). */
   owner_name: string; owner_phone: string; owner_email: string;
+  /** The signed MOU in private storage (mou/<brand id>/...), or null. */
+  mou_path: string | null; mou_name: string; mou_uploaded_by: string | null; mou_uploaded_at: string | null;
 }
+
+/** MOU files: PDF, Word or a photo, up to 20 MB (the storage bucket enforces the same). */
+export const MOU_TYPES = [
+  "application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic",
+  "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+];
+export const MOU_MAX_BYTES = 20 * 1024 * 1024;
 export interface Credential {
   /** brand_id is null when the brand was deleted; brand_name is kept on the partner record. */
   id: string; brand_id: string | null; brand_name: string; contact_name: string; email: string; phone: string; map_link: string; status: PartnerStatus; has_password: boolean;

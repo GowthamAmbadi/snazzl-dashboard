@@ -169,6 +169,35 @@ export async function moveBackToLeads(_: ActionState, form: FormData): Promise<A
   return { ok: true, message: "Moved back to Brand acquisition." };
 }
 
+/**
+ * Records an MOU the browser has just uploaded to storage (mou/<brand id>/...) and removes the
+ * one it replaces. Runs as the signed-in user, so only people who see the brand can do it.
+ */
+export async function saveMou(brandId: string, path: string, name: string): Promise<{ error?: string }> {
+  if (!z.uuid().safeParse(brandId).success || !path.startsWith(`${brandId}/`) || path.includes("..")) return { error: "Upload failed." };
+  const supabase = await createClient();
+  const { data: before } = await supabase.from("onboarded_brands").select("mou_path").eq("brand_id", brandId).maybeSingle();
+  const { data, error } = await supabase.from("onboarded_brands")
+    .update({ mou_path: path, mou_name: name.slice(0, 200) }).eq("brand_id", brandId).select("id");
+  if (error) return { error: friendlyError(error) };
+  if (!data?.length) return { error: "You can't change this brand." };
+  if (before?.mou_path && before.mou_path !== path) await supabase.storage.from("mou").remove([before.mou_path]);
+  refresh();
+  return {};
+}
+
+export async function removeMou(brandId: string): Promise<{ error?: string }> {
+  if (!z.uuid().safeParse(brandId).success) return { error: "Brand not found." };
+  const supabase = await createClient();
+  const { data: before } = await supabase.from("onboarded_brands").select("mou_path").eq("brand_id", brandId).maybeSingle();
+  const { data, error } = await supabase.from("onboarded_brands").update({ mou_path: null }).eq("brand_id", brandId).select("id");
+  if (error) return { error: friendlyError(error) };
+  if (!data?.length) return { error: "You can't change this brand." };
+  if (before?.mou_path) await supabase.storage.from("mou").remove([before.mou_path]);
+  refresh();
+  return {};
+}
+
 export async function saveCatalogue(_: ActionState, form: FormData): Promise<ActionState> {
   const done = str(form, "catalogue_done"), app = str(form, "app_integration");
   if (!["yes", "no"].includes(done) || !["yes", "no"].includes(app)) return { error: "Choose Catalogue and App integration." };
