@@ -45,7 +45,8 @@ export interface Onboarded {
   onboarded_on: string; agreement: string; commission_pct: number | null; catalogue_status: CatalogueStatus; app_integration: boolean;
 }
 export interface Credential {
-  id: string; brand_id: string; contact_name: string; email: string; phone: string; map_link: string; status: PartnerStatus; has_password: boolean;
+  /** brand_id is null when the brand was deleted; brand_name is kept on the partner record. */
+  id: string; brand_id: string | null; brand_name: string; contact_name: string; email: string; phone: string; map_link: string; status: PartnerStatus; has_password: boolean;
 }
 
 /** Only http(s) links are rendered as links (map links come from a spreadsheet). */

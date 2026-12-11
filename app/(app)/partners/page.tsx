@@ -24,15 +24,13 @@ export default async function PartnersPage() {
   const v = await requireViewer();
   if (!canManagePartnerAccess(v)) redirect("/my-day");
   const supabase = await createClient();
-  const [{ data }, { data: brands }, { data: log }, people] = await Promise.all([
-    supabase.from("partner_credentials").select("id, brand_id, contact_name, email, phone, map_link, status, has_password"),
-    supabase.from("brands").select("id, name"),
+  const [{ data }, { data: log }, people] = await Promise.all([
+    supabase.from("partner_credentials").select("id, brand_id, brand_name, contact_name, email, phone, map_link, status, has_password"),
     supabase.from("credential_access_log").select("*").order("at", { ascending: false }).limit(30),
     getPeople(supabase),
   ]);
-  const name = new Map((brands ?? []).map((b) => [b.id, b.name as string]));
   const rows = ((data ?? []) as Credential[]).sort((a, b) =>
-    PARTNER_STATUS.findIndex((s) => s.value === a.status) - PARTNER_STATUS.findIndex((s) => s.value === b.status) || (name.get(a.brand_id) ?? "").localeCompare(name.get(b.brand_id) ?? ""));
+    PARTNER_STATUS.findIndex((s) => s.value === a.status) - PARTNER_STATUS.findIndex((s) => s.value === b.status) || a.brand_name.localeCompare(b.brand_name));
 
   return (
     <>
@@ -48,14 +46,14 @@ export default async function PartnersPage() {
               return (
                 <li key={c.id} className="px-5 py-3">
                   <div className="grid gap-2 text-sm md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto] md:items-center">
-                    <span className="font-medium text-slate-900">{name.get(c.brand_id)}</span>
+                    <span className="font-medium text-slate-900">{c.brand_name}</span>
                     <span className="text-slate-600">{c.contact_name || <span className="text-slate-400">No contact</span>}</span>
                     <span className="truncate text-slate-600">{c.email || <span className="text-slate-400">No email</span>}</span>
                     <span className="text-slate-600">{c.phone}{map && <a href={map} target="_blank" rel="noopener noreferrer" className="ml-2 text-xs text-accent-700 hover:underline">Map</a>}</span>
                     <span><PasswordReveal id={c.id} hasPassword={c.has_password} /></span>
                     <PartnerStatusBadge status={c.status} />
                   </div>
-                  <div className="mt-1.5"><SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${name.get(c.brand_id) ?? "partner"}`} description="Every field is required.">
+                  <div className="mt-1.5"><SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${c.brand_name || "partner"}`} description="Every field is required.">
                     <CredentialForm c={c} />
                   </SlideOver></div>
                 </li>

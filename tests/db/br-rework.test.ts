@@ -112,3 +112,24 @@ describe("catalogues", () => {
     await denied(() => as(db, u.dev).rows(`select set_catalogue($1, true, true)`, [id]));
   });
 });
+
+describe("partner records survive a brand wipe", () => {
+  it("deleting brands keeps partner records, passwords and their names; re-onboarding relinks", async () => {
+    const techHead = await createUser(db, { email: "th2@snazzl.in", department: d.tech, head: true });
+    const [{ id: brand }] = await asOwner<{ id: string }>(db, `select id from brands where name = 'Biba Kids'`);
+    const [{ id: cred }] = await asOwner<{ id: string }>(db, `select id from partner_credentials where brand_id = $1`, [brand]);
+    await as(db, techHead).rows(`select set_partner_password($1, 'Keep#me1')`, [cred]);
+    // The wipe (server key, like the real one).
+    await asOwner(db, `delete from brands`);
+    expect(await asOwner(db, `select id from brands`)).toHaveLength(0);
+    expect(await asOwner(db, `select id from onboarded_brands`)).toHaveLength(0);
+    const [c] = await as(db, techHead).rows<{ brand_id: string | null; brand_name: string; has_password: boolean }>(
+      `select brand_id, brand_name, has_password from partner_credentials where id = $1`, [cred]);
+    expect(c).toEqual({ brand_id: null, brand_name: "Biba Kids", has_password: true });
+    expect((await as(db, techHead).rows<{ p: string }>(`select reveal_partner_password($1) as p`, [cred]))[0].p).toBe("Keep#me1");
+    // Onboarding "Biba Kids" again links the kept record instead of making a second one.
+    const [{ id: again }] = await addOnboarded(u.ankith, u.ankith, "Biba Kids");
+    const rows = await asOwner<{ id: string; brand_id: string }>(db, `select id, brand_id from partner_credentials where lower(brand_name) = 'biba kids'`);
+    expect(rows).toEqual([{ id: cred, brand_id: again }]);
+  });
+});

@@ -57,3 +57,4 @@ client_secret*.json
 
 # design samples (not part of the app)
 /Snazzl Dashboard Sample*.html
+/backups/
