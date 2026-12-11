@@ -93,15 +93,17 @@ export function StageForm({ brandId, current }: { brandId: string; current: Bran
  * Move a lead to Onboarded in one step. The lead's contact and location are filled in; every
  * field is required. It then shows in Onboarded brands, Catalogues and (for Technology) Partner access.
  */
-export function MoveToOnboardedForm({ brand, today }: { brand: Pick<Brand, "id" | "name" | "lead_name" | "location">; today: string }) {
+export function MoveToOnboardedForm({ brand, today }: { brand: Pick<Brand, "id" | "name" | "lead_name" | "lead_role" | "phone" | "location">; today: string }) {
   const [onDate, setOnDate] = useState(today);
+  // If the lead is the owner (role "Owner", "Founder"…), their name and phone are the owner's.
+  const leadIsOwner = /owner|founder|proprietor/i.test(brand.lead_role);
   const k = `mv-${brand.id}`;
   return (
     <ActionForm action={moveToOnboarded} className="grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="brand_id" value={brand.id} />
       <input type="hidden" name="brand_name" value={brand.name} />
       <input type="hidden" name="onboarded_on" value={onDate} />
-      <OnboardedFields o={{ contact: brand.lead_name, area: brand.location }} k={k} onDate={setOnDate} today={today} />
+      <OnboardedFields o={{ contact: brand.lead_name, area: brand.location, ...(leadIsOwner ? { owner_name: brand.lead_name, owner_phone: brand.phone } : {}) }} k={k} onDate={setOnDate} today={today} />
       <Field label="Remark" htmlFor={`${k}-remark`} className="sm:col-span-2" hint="Saved in the stage history.">
         <Input id={`${k}-remark`} name="remark" maxLength={500} defaultValue="Onboarded" />
       </Field>
@@ -149,6 +151,12 @@ function OnboardedFields({ o, k, onDate, today }: { o?: Partial<Onboarded>; k: s
         <Select id={`ob-app-${k}`} name="app_integration" required defaultValue={o?.app_integration === undefined ? "" : o.app_integration ? "yes" : "no"}>
           <option value="" disabled>Choose…</option><option value="yes">Yes</option><option value="no">No</option>
         </Select>
+      </Field>
+      <p className="border-t border-slate-100 pt-3 text-[13px] font-semibold text-slate-800 sm:col-span-2">Brand owner</p>
+      <Field label="Owner name" htmlFor={`ob-oname-${k}`}><Input id={`ob-oname-${k}`} name="owner_name" required maxLength={200} defaultValue={o?.owner_name} /></Field>
+      <Field label="Owner phone" htmlFor={`ob-ophone-${k}`}><Input id={`ob-ophone-${k}`} name="owner_phone" type="tel" required maxLength={60} defaultValue={o?.owner_phone} /></Field>
+      <Field label="Owner personal email" htmlFor={`ob-oemail-${k}`} className="sm:col-span-2">
+        <Input id={`ob-oemail-${k}`} name="owner_email" type="email" required maxLength={254} defaultValue={o?.owner_email} placeholder="e.g. name@gmail.com" />
       </Field>
     </>
   );

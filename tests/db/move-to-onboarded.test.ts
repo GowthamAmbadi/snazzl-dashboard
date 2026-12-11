@@ -31,10 +31,11 @@ async function addLead(owner: string, name: string) {
 
 const onboard = (who: string, brand: string, o: Record<string, unknown> = {}) => {
   const a = { category: "women", contact: "Meera", area: "Jubilee Hills", map: "https://maps.google.com/x", on: "2026-12-01",
-    agreement: "Signed", commission: 18, done: false, app: true, remark: "", ...o };
+    agreement: "Signed", commission: 18, done: false, app: true,
+    ownerName: "Ravi Kumar", ownerPhone: "98480 11111", ownerEmail: "Ravi.Kumar@Gmail.com", remark: "", ...o };
   return as(db, who).rows(
-    `select onboard_brand($1, $2::brand_category, $3, $4, $5, $6::date, $7, $8, $9, $10, $11)`,
-    [brand, a.category, a.contact, a.area, a.map, a.on, a.agreement, a.commission, a.done, a.app, a.remark]);
+    `select onboard_brand($1, $2::brand_category, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [brand, a.category, a.contact, a.area, a.map, a.on, a.agreement, a.commission, a.done, a.app, a.ownerName, a.ownerPhone, a.ownerEmail, a.remark]);
 };
 const stage = async (brand: string) => (await asOwner<{ stage: string }>(db, `select stage from brands where id = $1`, [brand]))[0].stage;
 const onboardedEvents = async (brand: string) =>
@@ -58,7 +59,8 @@ beforeAll(async () => {
 
 describe("moving a lead to onboarded", () => {
   it("every field is required, and commission must be 0–100", async () => {
-    for (const k of ["contact", "area", "map", "agreement"]) await denied(() => onboard(u.ankith, kalki, { [k]: " " }));
+    for (const k of ["contact", "area", "map", "agreement", "ownerName", "ownerPhone", "ownerEmail"]) await denied(() => onboard(u.ankith, kalki, { [k]: " " }));
+    await denied(() => onboard(u.ankith, kalki, { ownerEmail: "ravi at gmail" }));
     await denied(() => onboard(u.ankith, kalki, { commission: 140 }));
     await denied(() => onboard(u.ankith, kalki, { category: null }));
     expect(await stage(kalki)).toBe("documents_to_be_signed");
@@ -77,6 +79,8 @@ describe("moving a lead to onboarded", () => {
     const [o] = await as(db, u.ankith).rows<{ category: string; commission_pct: string; catalogue_status: string; app_integration: boolean; onboarded_on: string }>(
       `select category, commission_pct, catalogue_status, app_integration, onboarded_on::text from onboarded_brands where brand_id = $1`, [kalki]);
     expect(o).toEqual({ category: "women", commission_pct: "18.00", catalogue_status: "done", app_integration: true, onboarded_on: "2026-12-01" });
+    const [own] = await as(db, u.ankith).rows(`select owner_name, owner_phone, owner_email from onboarded_brands where brand_id = $1`, [kalki]);
+    expect(own).toEqual({ owner_name: "Ravi Kumar", owner_phone: "98480 11111", owner_email: "ravi.kumar@gmail.com" });
     const [c] = await as(db, u.techHead).rows<{ brand_name: string; status: string; phone: string }>(
       `select brand_name, status, phone from partner_credentials where brand_id = $1`, [kalki]);
     expect(c).toEqual({ brand_name: "Kalki Fashion", status: "ready_to_onboard", phone: "98450 00000" });
@@ -95,6 +99,14 @@ describe("moving a lead to onboarded", () => {
     const no = await addLead(u.ankith, "Nope Wear");
     await as(db, u.ankith).rows(`select change_brand_stage($1, 'denied_partnership', 'Not interested')`, [no]);
     await denied(() => onboard(u.ankith, no));
+  });
+});
+
+describe("owner details on onboarded brands", () => {
+  it("the team edits them; the email must look like an email", async () => {
+    expect(await as(db, u.ankith).affected(`update onboarded_brands set owner_name = 'Ravi K', owner_email = 'ravi@kalki.in' where brand_id = $1`, [kalki])).toBe(1);
+    await denied(() => as(db, u.ankith).affected(`update onboarded_brands set owner_email = 'ravi' where brand_id = $1`, [kalki]));
+    expect(await as(db, u.dev).rows(`select owner_email from onboarded_brands`)).toHaveLength(0);
   });
 });
 

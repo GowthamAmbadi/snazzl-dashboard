@@ -85,6 +85,9 @@ const onboardedSchema = z.object({
   commission_pct: z.coerce.number({ message: "Enter the commission %" }).min(0, "Commission must be 0–100%").max(100, "Commission must be 0–100%"),
   catalogue_done: z.enum(["yes", "no"], { message: "Choose Catalogue: Done or Not done" }),
   app_integration: z.enum(["yes", "no"], { message: "Choose App integration: Yes or No" }),
+  owner_name: req("the brand owner's name", 200),
+  owner_phone: req("the owner's phone number", 60),
+  owner_email: z.email({ message: "Enter the owner's personal email" }).max(254).transform((e) => e.toLowerCase()),
 });
 
 function readOnboarded(form: FormData) {
@@ -93,6 +96,7 @@ function readOnboarded(form: FormData) {
     onboarded_on: str(form, "onboarded_on"), agreement: str(form, "agreement"),
     commission_pct: str(form, "commission_pct") === "" ? undefined : str(form, "commission_pct"),
     catalogue_done: str(form, "catalogue_done") || undefined, app_integration: str(form, "app_integration") || undefined,
+    owner_name: str(form, "owner_name"), owner_phone: str(form, "owner_phone"), owner_email: str(form, "owner_email"),
   });
 }
 
@@ -125,6 +129,7 @@ export async function addOnboardedBrand(_: ActionState, form: FormData): Promise
     p_name: name, p_owner: ownerId, p_category: d.category, p_contact: d.contact, p_area: d.area, p_map_link: d.map_link,
     p_onboarded_on: d.onboarded_on, p_agreement: d.agreement, p_commission: d.commission_pct,
     p_catalogue_done: d.catalogue_done === "yes", p_app_integration: d.app_integration === "yes",
+    p_owner_name: d.owner_name, p_owner_phone: d.owner_phone, p_owner_email: d.owner_email,
   });
   if (error) return { error: error.code === "23505" ? "This brand already exists (one record per brand)." : friendlyError(error) };
   refresh();
@@ -143,6 +148,7 @@ export async function moveToOnboarded(_: ActionState, form: FormData): Promise<A
     p_brand: id, p_category: d.category, p_contact: d.contact, p_area: d.area, p_map_link: d.map_link,
     p_onboarded_on: d.onboarded_on, p_agreement: d.agreement, p_commission: d.commission_pct,
     p_catalogue_done: d.catalogue_done === "yes", p_app_integration: d.app_integration === "yes",
+    p_owner_name: d.owner_name, p_owner_phone: d.owner_phone, p_owner_email: d.owner_email,
     p_remark: str(form, "remark").slice(0, 500),
   });
   if (error) return { error: friendlyError(error) };

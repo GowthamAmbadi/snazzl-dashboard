@@ -23,10 +23,11 @@ const listFor = async (who: string, owner: string) =>
   (await as(db, who).rows<{ id: string }>(`select brand_list_for_owner($1) as id`, [owner]))[0].id;
 const addOnboarded = (who: string, owner: string, name: string, overrides: Record<string, unknown> = {}) => {
   const a = { name, owner, category: "women", contact: "Meera", area: "Jubilee Hills", map: "https://maps.google.com/x", on: "2026-12-01",
-    agreement: "Signed", commission: 18, done: false, app: true, ...overrides };
+    agreement: "Signed", commission: 18, done: false, app: true,
+    ownerName: "Ravi Kumar", ownerPhone: "98480 11111", ownerEmail: "ravi.kumar@gmail.com", ...overrides };
   return as(db, who).rows<{ id: string }>(
-    `select add_onboarded_brand($1, $2, $3::brand_category, $4, $5, $6, $7::date, $8, $9, $10, $11) as id`,
-    [a.name, a.owner, a.category, a.contact, a.area, a.map, a.on, a.agreement, a.commission, a.done, a.app]);
+    `select add_onboarded_brand($1, $2, $3::brand_category, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13, $14) as id`,
+    [a.name, a.owner, a.category, a.contact, a.area, a.map, a.on, a.agreement, a.commission, a.done, a.app, a.ownerName, a.ownerPhone, a.ownerEmail]);
 };
 
 beforeAll(async () => {
@@ -67,7 +68,8 @@ describe("one owner per brand", () => {
 
 describe("adding an onboarded brand directly", () => {
   it("every field is required", async () => {
-    for (const k of ["contact", "area", "map", "agreement"]) await denied(() => addOnboarded(u.ankith, u.ankith, `X ${k}`, { [k]: " " }));
+    for (const k of ["contact", "area", "map", "agreement", "ownerName", "ownerPhone", "ownerEmail"]) await denied(() => addOnboarded(u.ankith, u.ankith, `X ${k}`, { [k]: " " }));
+    await denied(() => addOnboarded(u.ankith, u.ankith, "X bad email", { ownerEmail: "not-an-email" }));
     for (const k of ["category", "commission", "done", "app"]) await denied(() => addOnboarded(u.ankith, u.ankith, `Y ${k}`, { [k]: null }));
   });
   it("creates the brand (onboarded, with history), its onboarded record and its partner record", async () => {

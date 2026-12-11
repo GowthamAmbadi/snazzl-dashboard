@@ -58,6 +58,15 @@ export default async function OnboardedPage() {
                       <Badge tone={o.app_integration ? "green" : "slate"}>App: {o.app_integration ? "Yes" : "No"}</Badge>
                     </span>
                   </div>
+                  <p className="mt-1 text-[13px] text-slate-600">
+                    {o.owner_name || o.owner_phone || o.owner_email ? (
+                      <>
+                        <span className="text-slate-500">Brand owner:</span> <span className="font-medium text-slate-800">{o.owner_name}</span>
+                        {o.owner_phone && <> · <a href={`tel:${o.owner_phone.replace(/[^+\d]/g, "")}`} className="hover:text-accent-700">{o.owner_phone}</a></>}
+                        {o.owner_email && <> · <a href={`mailto:${o.owner_email}`} className="hover:text-accent-700">{o.owner_email}</a></>}
+                      </>
+                    ) : <span className="text-amber-700">Owner details missing: add them with Edit</span>}
+                  </p>
                   <div className="mt-1.5"><SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${b?.name ?? "onboarded brand"}`} description="Every field is required.">
                     <OnboardedForm o={o} today={today} />
                   </SlideOver></div>
@@ -65,7 +74,7 @@ export default async function OnboardedPage() {
               );
             })}
           </ul>
-        ) : <EmptyState icon={BadgeCheck} title="No onboarded brands yet" description="Add one with the button above, or change a lead's stage to Onboarded (with a remark)." />}
+        ) : <EmptyState icon={BadgeCheck} title="No onboarded brands yet" description="Add one with the button above, or use Move to onboarded on a lead in Brand acquisition." />}
       </Card>
     </>
   );

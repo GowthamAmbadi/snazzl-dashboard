@@ -18,7 +18,7 @@ export default async function BrandPage({ params }: { params: Promise<{ id: stri
   const b = data as Brand;
   const [{ data: history }, { data: ob }] = await Promise.all([
     supabase.from("brand_stage_history").select("*").eq("brand_id", id).order("changed_at", { ascending: false }),
-    supabase.from("onboarded_brands").select("catalogue_status, commission_pct, category, app_integration").eq("brand_id", id).maybeSingle(),
+    supabase.from("onboarded_brands").select("catalogue_status, commission_pct, category, app_integration, owner_name, owner_phone, owner_email").eq("brand_id", id).maybeSingle(),
   ]);
   const owner = ownerNames(b.list_id);
   const onList = listMembers.filter((m) => m.list_id === b.list_id);
@@ -81,6 +81,16 @@ export default async function BrandPage({ params }: { params: Promise<{ id: stri
                 <p className="flex items-center justify-between">Catalogue <CatalogueBadge status={ob.catalogue_status} /></p>
                 <p className="flex items-center justify-between">App integration <span>{ob.app_integration ? "Yes" : "No"}</span></p>
                 <p className="flex items-center justify-between">Commission <span>{ob.commission_pct === null ? "Not set" : `${ob.commission_pct}%`}</span></p>
+                <div className="border-t border-slate-100 pt-2">
+                  <p className="text-xs text-slate-500">Brand owner</p>
+                  {ob.owner_name || ob.owner_phone || ob.owner_email ? (
+                    <>
+                      <p className="font-medium text-slate-900">{ob.owner_name}</p>
+                      {ob.owner_phone && <a href={`tel:${ob.owner_phone.replace(/[^+\d]/g, "")}`} className="block text-slate-700 hover:text-accent-700">{ob.owner_phone}</a>}
+                      {ob.owner_email && <a href={`mailto:${ob.owner_email}`} className="block break-all text-slate-700 hover:text-accent-700">{ob.owner_email}</a>}
+                    </>
+                  ) : <p className="text-amber-700">Not added yet: add it in Onboarded brands</p>}
+                </div>
                 <p className="flex gap-3 pt-1 text-xs"><Link href="/br/onboarded" className="text-accent-700 hover:underline">Onboarded brands</Link><Link href="/br/catalogues" className="text-accent-700 hover:underline">Catalogues</Link></p>
               </CardBody>
             </Card>

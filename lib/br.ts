@@ -47,6 +47,8 @@ export interface BrandList { id: string; name: string }
 export interface Onboarded {
   id: string; brand_id: string; category: BrandCategory | null; contact: string; area: string; map_link: string;
   onboarded_on: string; agreement: string; commission_pct: number | null; catalogue_status: CatalogueStatus; app_integration: boolean;
+  /** The brand's own owner (not the Snazzl. team member who owns the lead). */
+  owner_name: string; owner_phone: string; owner_email: string;
 }
 export interface Credential {
   /** brand_id is null when the brand was deleted; brand_name is kept on the partner record. */
