@@ -1,11 +1,11 @@
 "use client";
 import { useState, useTransition } from "react";
 import { Copy, Eye, EyeOff } from "lucide-react";
-import { addOnboardedBrand, changeStage, createBrand, revealPassword, saveCatalogue, updateBrand, updateCredential, updateOnboarded } from "@/app/(app)/br/actions";
+import { addOnboardedBrand, changeStage, createBrand, moveBackToLeads, moveToOnboarded, revealPassword, saveCatalogue, updateBrand, updateCredential, updateOnboarded } from "@/app/(app)/br/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { DateField } from "@/components/ui/date-field";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { CATEGORIES, PARTNER_STATUS, STAGES, type Brand, type BrandStage, type Credential, type Onboarded } from "@/lib/br";
+import { CATEGORIES, PARTNER_STATUS, STAGES, isOnboardedStage, type Brand, type BrandStage, type Credential, type Onboarded } from "@/lib/br";
 
 type Opt = { id: string; name: string };
 
@@ -62,28 +62,71 @@ export function BrandForm({ team, me, canPickOwner, brand, ownerId, today }: {
   );
 }
 
-/** A stage change cannot be saved without a remark (enforced by the database too). */
+/**
+ * A stage change cannot be saved without a remark (enforced by the database too). A lead
+ * becomes onboarded only with "Move to onboarded" (it needs the onboarding details), and an
+ * onboarded brand leaves Onboarded only with "Move back to leads".
+ */
 export function StageForm({ brandId, current }: { brandId: string; current: BrandStage }) {
+  const onboarded = isOnboardedStage(current);
+  const options = STAGES.filter((s) => isOnboardedStage(s.value) === onboarded);
   const [stage, setStage] = useState<BrandStage>(current);
+  if (options.length < 2 && onboarded) return null;
   return (
     <ActionForm action={changeStage} className="space-y-3">
       <input type="hidden" name="id" value={brandId} />
       <Field label="New stage" htmlFor="sf-stage">
         <Select id="sf-stage" name="stage" value={stage} onChange={(e) => setStage(e.target.value as BrandStage)}>
-          {STAGES.map((s) => <option key={s.value} value={s.value} disabled={s.value === current}>{s.label}{s.value === current ? " (current)" : ""}</option>)}
+          {options.map((s) => <option key={s.value} value={s.value} disabled={s.value === current}>{s.label}{s.value === current ? " (current)" : ""}</option>)}
         </Select>
       </Field>
       <Field label="Remark (required)" htmlFor="sf-remark">
         <Textarea id="sf-remark" name="remark" rows={2} required placeholder="What happened? e.g. Owner agreed to share documents by Friday" />
       </Field>
       <SubmitButton pendingText="Saving…">Change stage</SubmitButton>
-      {stage === "onboarded" && current !== "onboarded" && <p className="text-xs text-slate-500">Moving to Onboarded adds it to Onboarded brands and Catalogues.</p>}
+      {!onboarded && <p className="text-xs text-slate-500">To onboard this brand, use Move to onboarded.</p>}
+    </ActionForm>
+  );
+}
+
+/**
+ * Move a lead to Onboarded in one step. The lead's contact and location are filled in; every
+ * field is required. It then shows in Onboarded brands, Catalogues and (for Technology) Partner access.
+ */
+export function MoveToOnboardedForm({ brand, today }: { brand: Pick<Brand, "id" | "name" | "lead_name" | "location">; today: string }) {
+  const [onDate, setOnDate] = useState(today);
+  const k = `mv-${brand.id}`;
+  return (
+    <ActionForm action={moveToOnboarded} className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="brand_id" value={brand.id} />
+      <input type="hidden" name="brand_name" value={brand.name} />
+      <input type="hidden" name="onboarded_on" value={onDate} />
+      <OnboardedFields o={{ contact: brand.lead_name, area: brand.location }} k={k} onDate={setOnDate} today={today} />
+      <Field label="Remark" htmlFor={`${k}-remark`} className="sm:col-span-2" hint="Saved in the stage history.">
+        <Input id={`${k}-remark`} name="remark" maxLength={500} defaultValue="Onboarded" />
+      </Field>
+      <p className="text-xs text-slate-500 sm:col-span-2">Every field is required. The brand moves to Onboarded brands and Catalogues.</p>
+      <div className="sm:col-span-2"><SubmitButton pendingText="Moving…">Move to onboarded</SubmitButton></div>
+    </ActionForm>
+  );
+}
+
+/** BR head / Super Admin: undo a move to Onboarded. */
+export function MoveBackForm({ brandId }: { brandId: string }) {
+  return (
+    <ActionForm action={moveBackToLeads} className="space-y-3">
+      <input type="hidden" name="brand_id" value={brandId} />
+      <Field label="Why? (required)" htmlFor={`mb-${brandId}`}>
+        <Input id={`mb-${brandId}`} name="remark" required maxLength={500} placeholder="e.g. Moved by mistake" />
+      </Field>
+      <SubmitButton variant="secondary" pendingText="Moving…">Move back to leads</SubmitButton>
+      <p className="text-xs text-slate-500">It returns to the stage it had before, leaves Onboarded brands and Catalogues, and no longer counts towards the onboarded target.</p>
     </ActionForm>
   );
 }
 
 /** The onboarded-brand fields, shared by "add" and "edit". Every field is required. */
-function OnboardedFields({ o, k, onDate, today }: { o?: Onboarded; k: string; onDate: (iso: string) => void; today: string }) {
+function OnboardedFields({ o, k, onDate, today }: { o?: Partial<Onboarded>; k: string; onDate: (iso: string) => void; today: string }) {
   return (
     <>
       <Field label="Category" htmlFor={`ob-cat-${k}`}>
@@ -98,12 +141,12 @@ function OnboardedFields({ o, k, onDate, today }: { o?: Onboarded; k: string; on
       <Field label="Agreement" htmlFor={`ob-agr-${k}`}><Input id={`ob-agr-${k}`} name="agreement" required defaultValue={o?.agreement} placeholder="e.g. Signed 12 Nov" /></Field>
       <Field label="Commission %" htmlFor={`ob-pct-${k}`}><Input id={`ob-pct-${k}`} name="commission_pct" type="number" step="0.5" min={0} max={100} required defaultValue={o?.commission_pct ?? ""} /></Field>
       <Field label="Catalogue" htmlFor={`ob-cs-${k}`}>
-        <Select id={`ob-cs-${k}`} name="catalogue_done" required defaultValue={o ? (o.catalogue_status === "done" ? "yes" : "no") : ""}>
+        <Select id={`ob-cs-${k}`} name="catalogue_done" required defaultValue={o?.catalogue_status ? (o.catalogue_status === "done" ? "yes" : "no") : ""}>
           <option value="" disabled>Choose…</option><option value="yes">Done</option><option value="no">Not done</option>
         </Select>
       </Field>
       <Field label="App integration" htmlFor={`ob-app-${k}`}>
-        <Select id={`ob-app-${k}`} name="app_integration" required defaultValue={o ? (o.app_integration ? "yes" : "no") : ""}>
+        <Select id={`ob-app-${k}`} name="app_integration" required defaultValue={o?.app_integration === undefined ? "" : o.app_integration ? "yes" : "no"}>
           <option value="" disabled>Choose…</option><option value="yes">Yes</option><option value="no">No</option>
         </Select>
       </Field>

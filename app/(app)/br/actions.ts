@@ -131,6 +131,38 @@ export async function addOnboardedBrand(_: ActionState, form: FormData): Promise
   return { ok: true, message: `${name} added as onboarded.` };
 }
 
+/** Move a lead to Onboarded in one step, with every onboarding detail (the database checks who may). */
+export async function moveToOnboarded(_: ActionState, form: FormData): Promise<ActionState> {
+  const id = str(form, "brand_id");
+  if (!z.uuid().safeParse(id).success) return { error: "Brand not found." };
+  const p = readOnboarded(form);
+  if (!p.success) return { error: p.error.issues[0]?.message };
+  const d = p.data;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("onboard_brand", {
+    p_brand: id, p_category: d.category, p_contact: d.contact, p_area: d.area, p_map_link: d.map_link,
+    p_onboarded_on: d.onboarded_on, p_agreement: d.agreement, p_commission: d.commission_pct,
+    p_catalogue_done: d.catalogue_done === "yes", p_app_integration: d.app_integration === "yes",
+    p_remark: str(form, "remark").slice(0, 500),
+  });
+  if (error) return { error: friendlyError(error) };
+  refresh();
+  return { ok: true, message: `${str(form, "brand_name") || "Brand"} moved to Onboarded brands.` };
+}
+
+/** BR head / Super Admin: undo a move to Onboarded (restores the earlier stage). */
+export async function moveBackToLeads(_: ActionState, form: FormData): Promise<ActionState> {
+  const id = str(form, "brand_id");
+  const remark = str(form, "remark");
+  if (!z.uuid().safeParse(id).success) return { error: "Brand not found." };
+  if (!remark) return { error: "Write why it is moving back." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("move_brand_back_to_leads", { p_brand: id, p_remark: remark.slice(0, 500) });
+  if (error) return { error: friendlyError(error) };
+  refresh();
+  return { ok: true, message: "Moved back to Brand acquisition." };
+}
+
 export async function saveCatalogue(_: ActionState, form: FormData): Promise<ActionState> {
   const done = str(form, "catalogue_done"), app = str(form, "app_integration");
   if (!["yes", "no"].includes(done) || !["yes", "no"].includes(app)) return { error: "Choose Catalogue and App integration." };

@@ -5,9 +5,9 @@ import { SlideOver } from "@/components/ui/slide-over";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StageBadge } from "@/components/br/badges";
-import { BrandForm } from "@/components/br/forms";
+import { BrandForm, MoveToOnboardedForm } from "@/components/br/forms";
 import { BrTabs } from "@/components/br/tabs";
-import { STAGES, type Brand } from "@/lib/br";
+import { STAGES, isOnboardedStage, type Brand } from "@/lib/br";
 import { brContext } from "@/lib/br-data";
 import { formatDate, todayIST } from "@/lib/format";
 import { displayName } from "@/lib/viewer";
@@ -18,7 +18,9 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const { v, isManager, supabase, listMembers, team, ownerNames } = await brContext();
   let q = supabase.from("brands").select("*").order("next_follow_up", { ascending: true, nullsFirst: false }).order("name").limit(3000);
+  // Open leads only, unless a stage is chosen: onboarded brands live in Onboarded brands.
   if (sp.stage) q = q.eq("stage", sp.stage);
+  else q = q.not("stage", "in", "(onboarded,catalogue_uploaded)");
   if (sp.q) q = q.ilike("name", `%${sp.q.replace(/[%_]/g, "")}%`);
   const today = todayIST();
   if (sp.due === "1") q = q.lte("next_follow_up", today);
@@ -28,7 +30,9 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
     personLists = listMembers.filter((m) => m.user_id === sp.person).map((m) => m.list_id);
     q = q.in("list_id", personLists.length ? personLists : ["00000000-0000-0000-0000-000000000000"]);
   }
-  const { data } = await q;
+  const [{ data }, { count: onboardedCount }] = await Promise.all([
+    q, supabase.from("brands").select("id", { count: "exact", head: true }).in("stage", ["onboarded", "catalogue_uploaded"]),
+  ]);
   const brands = (data ?? []) as Brand[];
   const me = { id: v.id, name: displayName(v.profile) };
   const teamOpts = team.map((t) => ({ id: t.id, name: t.name }));
@@ -89,9 +93,17 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
                     <td className="px-3 py-2.5 text-slate-600">{b.location}</td>
                     {isManager && <td className="px-3 py-2.5 text-xs text-slate-600">{ownerNames(b.list_id)}</td>}
                     <td className="px-4 py-2.5 text-right">
-                      <SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${b.name}`} description="Every field is required. Change the stage on the brand's page.">
-                        <BrandForm brand={b} team={teamOpts} me={me} canPickOwner={isManager} ownerId={ownerId(b.list_id)} today={today} />
-                      </SlideOver>
+                      <div className="flex items-center justify-end gap-3 whitespace-nowrap">
+                        {!isOnboardedStage(b.stage) && b.stage !== "denied_partnership" && (
+                          <SlideOver label="Move to onboarded" size="lg" triggerClassName="rounded-md bg-accent-50 px-2 py-1 text-[13px] font-medium text-accent-700 hover:bg-accent-100"
+                            title={`Move ${b.name} to onboarded`} description="Fill in the onboarding details. The brand moves to Onboarded brands and Catalogues.">
+                            <MoveToOnboardedForm brand={b} today={today} />
+                          </SlideOver>
+                        )}
+                        <SlideOver label="Edit" variant="ghost" size="sm" triggerClassName="text-[13px] font-medium text-accent-700 hover:underline" title={`Edit ${b.name}`} description="Every field is required. Change the stage on the brand's page.">
+                          <BrandForm brand={b} team={teamOpts} me={me} canPickOwner={isManager} ownerId={ownerId(b.list_id)} today={today} />
+                        </SlideOver>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -100,10 +112,13 @@ export default async function BrandsPage({ searchParams }: { searchParams: Promi
           </div>
         ) : (
           <EmptyState icon={Store} title={filtered ? "No brands match" : "No brands yet"}
-            description={filtered ? "Try clearing the filters." : "Add your first lead with the button above."} />
+            description={filtered ? "Try clearing the filters." : onboardedCount ? "Every lead has been onboarded. Add a new one with the button above." : "Add your first lead with the button above."} />
         )}
       </Card>
-      <p className="mt-2 text-xs text-slate-400">{brands.length} brand{brands.length === 1 ? "" : "s"}</p>
+      <p className="mt-2 text-xs text-slate-400">
+        {brands.length} {sp.stage ? "brand" : "open lead"}{brands.length === 1 ? "" : "s"}
+        {!sp.stage && !!onboardedCount && <> · {onboardedCount} onboarded, in <Link href="/br/onboarded" className="text-accent-700 hover:underline">Onboarded brands</Link></>}
+      </p>
     </>
   );
 }

@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { CatalogueBadge, StageBadge } from "@/components/br/badges";
-import { BrandForm, StageForm } from "@/components/br/forms";
-import { stageInfo, type Brand, type BrandStage } from "@/lib/br";
+import { BrandForm, MoveBackForm, MoveToOnboardedForm, StageForm } from "@/components/br/forms";
+import { SlideOver } from "@/components/ui/slide-over";
+import { isOnboardedStage, stageInfo, type Brand, type BrandStage } from "@/lib/br";
 import { brContext } from "@/lib/br-data";
 import { formatDateTime, todayIST } from "@/lib/format";
 import { displayName } from "@/lib/viewer";
@@ -53,10 +54,26 @@ export default async function BrandPage({ params }: { params: Promise<{ id: stri
           </Card>
         </div>
         <div className="space-y-6">
+          {!isOnboardedStage(b.stage) && b.stage !== "denied_partnership" && (
+            <Card className="border-accent-200 bg-accent-50/40">
+              <CardHeader title="Ready to onboard?" description="Add the onboarding details and it moves to Onboarded brands and Catalogues in one step." />
+              <CardBody>
+                <SlideOver label="Move to onboarded" size="lg" title={`Move ${b.name} to onboarded`} description="Fill in the onboarding details. The brand moves to Onboarded brands and Catalogues.">
+                  <MoveToOnboardedForm brand={b} today={todayIST()} />
+                </SlideOver>
+              </CardBody>
+            </Card>
+          )}
           <Card>
             <CardHeader title="Change stage" description={`Now: ${stageInfo(b.stage).label}`} />
             <CardBody><StageForm brandId={b.id} current={b.stage} /></CardBody>
           </Card>
+          {isOnboardedStage(b.stage) && isManager && (
+            <Card>
+              <CardHeader title="Moved here by mistake?" description="Business Relations head and Super Admins only." />
+              <CardBody><MoveBackForm brandId={b.id} /></CardBody>
+            </Card>
+          )}
           {ob && (
             <Card>
               <CardHeader title="Onboarding" />

@@ -15,6 +15,10 @@ export const STAGES: { value: BrandStage; label: string; tone: Tone }[] = [
   { value: "catalogue_uploaded", label: "Catalogue Uploaded", tone: "accent" },
   { value: "denied_partnership", label: "Denied Partnership", tone: "red" },
 ];
+/** Onboarded and Catalogue uploaded: the brand is in Onboarded brands, not in the open leads. */
+export const ONBOARDED_STAGES: BrandStage[] = ["onboarded", "catalogue_uploaded"];
+export const isOnboardedStage = (s: BrandStage) => ONBOARDED_STAGES.includes(s);
+
 export const stageInfo = (s: BrandStage) => STAGES.find((x) => x.value === s) ?? STAGES[0];
 
 export const CATEGORIES: { value: BrandCategory; label: string }[] = [
