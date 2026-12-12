@@ -7,6 +7,7 @@ import { Bell, LogOut, Menu, X } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";
 import { ToastProvider } from "@/components/ui/toast";
+import { SearchLauncher } from "@/components/shell/search";
 import type { NavItem, NavSection } from "@/lib/nav";
 
 function isActive(item: NavItem, pathname: string) {
@@ -46,6 +47,8 @@ export function AppShell({
           )}
         </Link>}
       </div>
+      {/* One copy only (the desktop sidebar is always mounted); phones use the header icon. */}
+      {!inDrawer && <SearchLauncher sections={sections} variant="sidebar" />}
       <div className="flex-1 space-y-6 overflow-y-auto">
         {sections.map((s, i) => (
           <div key={i}>
@@ -99,7 +102,8 @@ export function AppShell({
             <Menu className="h-5 w-5" />
           </button>
           <span className="flex items-center gap-1.5 text-lg font-semibold tracking-tight text-slate-900"><LogoMark bold className="h-7" />Snazzl.</span>
-          <Link href="/notifications" className="relative ml-auto rounded-lg p-1.5 text-slate-500" aria-label="Notifications">
+          <span className="ml-auto"><SearchLauncher sections={sections} variant="icon" /></span>
+          <Link href="/notifications" className="relative rounded-lg p-1.5 text-slate-500" aria-label="Notifications">
             <Bell className="h-5 w-5" />
             {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent-600" />}
           </Link>
