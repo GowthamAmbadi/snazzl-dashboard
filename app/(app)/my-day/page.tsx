@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { MyWorkTabs } from "@/components/shell/my-work-tabs";
+import { AnnouncementBanner } from "@/components/announcements/banner";
 import { StageBadge } from "@/components/br/badges";
 import { MyTargets } from "@/components/targets/my-targets";
 import { type Brand } from "@/lib/br";
@@ -61,6 +62,7 @@ export default async function MyDayPage() {
         actions={v.isSuperAdmin && !v.setupComplete ? <LinkButton href="/setup">Finish setup</LinkButton>
           : member ? <LinkButton href="/tasks" variant="secondary">Add my task</LinkButton> : undefined} />
       <MyWorkTabs v={v} active="/my-day" />
+      <AnnouncementBanner v={v} />
       <PushSettings vapidPublicKey={env.vapidPublicKey} compact />
 
       <div className="mb-[18px] grid grid-cols-2 gap-[18px] lg:grid-cols-4">

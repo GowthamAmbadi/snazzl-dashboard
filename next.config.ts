@@ -35,7 +35,7 @@ const nextConfig: NextConfig = {
     ];
   },
   experimental: {
-    serverActions: { bodySizeLimit: "2mb" },
+    serverActions: { bodySizeLimit: "4mb" },  // announcement attachments (3 MB) and receipts; Vercel allows 4.5 MB
     // Keep visited pages in the browser for 30 s so switching back to a tab is instant.
     // Any save (server action) refreshes them straight away.
     staleTimes: { dynamic: 30 },

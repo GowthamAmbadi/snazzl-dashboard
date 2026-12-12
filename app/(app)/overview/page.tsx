@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { OutTodayCard } from "@/components/attendance/out-today";
+import { AnnouncementBanner } from "@/components/announcements/banner";
 import { redirect } from "next/navigation";
 import { CalendarDays, CircleCheck, Users, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -97,6 +98,8 @@ export default async function OverviewPage() {
     <>
       <PageHeader title="Overview" description={`${role} · ${new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(now)}`}
         actions={<><LinkButton href={assignHref} variant="secondary" size="lg">Assign task</LinkButton><LinkButton href="/meetings" size="lg">Schedule meet</LinkButton></>} />
+
+      <AnnouncementBanner v={v} />
 
       <div className="mb-[18px] grid grid-cols-2 gap-[18px] lg:grid-cols-4">
         <StatCard label="KPIs on target" value={`${onTarget} / ${kpis.length}`} hint={kpis.length ? `${kpis.filter((k) => k.status === "off_track").length} off track` : "No KPIs yet"} href="/kpis" />

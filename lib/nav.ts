@@ -1,6 +1,6 @@
 import type { Viewer } from "@/lib/viewer";
 
-export interface NavItem { href: string; label: string; match?: string[] }
+export interface NavItem { href: string; label: string; match?: string[]; /** A number shown next to the label (e.g. unread). */ count?: number }
 export interface NavSection { title?: string; items: NavItem[] }
 export interface Tab { href: string; label: string }
 
@@ -31,15 +31,17 @@ export function myWorkTabs(v: Viewer): Tab[] {
 }
 
 /** Sidebar entries. Hiding a link is a convenience; the database enforces access. */
-export function navFor(v: Viewer): NavSection[] {
+export function navFor(v: Viewer, counts: { announcements?: number } = {}): NavSection[] {
+  const announcements: NavItem = { href: "/announcements", label: "Announcements", count: counts.announcements || undefined };
   if (isTeamMember(v)) {
     const tabs = myWorkTabs(v);
     const items: NavItem[] = [{ href: "/my-day", label: "My work", match: [...tabs.map((t) => t.href), "/tasks/", "/notifications"] }];
     if (memberships(v).br) items.push({ href: "/br", label: "Business Relations" });
+    items.push(announcements);
     return [{ items }];
   }
 
-  const items: NavItem[] = [{ href: "/overview", label: "Overview" }];
+  const items: NavItem[] = [{ href: "/overview", label: "Overview" }, announcements];
   if (v.isSuperAdmin) {
     items.push({ href: "/departments", label: "Departments", match: ["/departments", "/br"] });
   } else {

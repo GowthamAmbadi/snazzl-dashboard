@@ -59,6 +59,11 @@ export function AppShell({
                       className={cn("flex h-11 items-center rounded-lg px-3 text-sm",
                         active ? "bg-accent-50 font-semibold text-accent-600" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900")}>
                       {item.label}
+                      {item.count ? (
+                        <span className="ml-auto rounded-full bg-accent-600 px-1.5 text-[11px] font-semibold leading-5 text-white tabular-nums" aria-label={`${item.count} new`}>
+                          {item.count > 9 ? "9+" : item.count}
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 );

@@ -8,9 +8,10 @@ import { ServiceWorkerRegister } from "@/components/push/push-settings";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   // Viewer and unread count in parallel: one round trip to the database instead of two.
-  const [viewer, unread] = await Promise.all([
+  const [viewer, unread, newAnnouncements] = await Promise.all([
     getViewer(),
     supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
+    supabase.rpc("unread_announcements"),
   ]);
   if (!viewer) {
     // Signed in with Supabase but no profile: not invited (or the account was removed).
@@ -37,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <AppShell
-      sections={navFor(viewer)}
+      sections={navFor(viewer, { announcements: Number(newAnnouncements.data ?? 0) })}
       unread={count ?? 0}
       user={{ name: displayName(viewer.profile), email: viewer.profile.email, avatar: viewer.profile.avatar_url, roleLabel: roles.join(" · ") }}
     >
